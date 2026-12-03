@@ -153,13 +153,16 @@ PROTECTED_INTENT_WORDS = {
 # Kata sapaan & partikel basa-basi yang disaring agar tidak mengacaukan klasifikasi intent
 CONVERSATIONAL_FILLERS = {
     "halo", "hai", "admin", "kakak", "kak", "gan", "juragan", "bro", "saudara", "sis",
-    "saudari", "tolong", "mohon", "silakan", "terima", "kasih", "makasih", "trims", "pls", "tlg", "mhn"
+    "saudari", "tolong", "mohon", "silakan", "terima kasih", "makasih", "trims", "pls", "tlg", "mhn",
+    "dong", "dunk", "deh", "sih", "nih", "tuh", "lah", "kan", "ya", "yuk", "cuy", "sob"
 }
 
 # Kamus Slang & Normalisasi
 DEFAULT_SLANG_DICT = {
     # Kata Tanya & Partikel Arah
     "dmn": "dimana",
+    "dmana": "dimana",
+    "dimanakah": "dimana",
     "dgn": "dengan",
     "kpn": "kapan",
     "gmn": "bagaimana",
@@ -169,13 +172,25 @@ DEFAULT_SLANG_DICT = {
     "brapa": "berapa",
     "brp": "berapa",
     "gmnkah": "bagaimanakah",
+    "knp": "kenapa",
+    "kenapah": "kenapa",
+    "ngapa": "kenapa",
 
-    # Kata Ganti & Sapaan
+    # Kata Ganti & Sapaan Kasual
     "sy": "saya",
     "km": "kamu",
+    "kmu": "kamu",
+    "aq": "saya",
+    "aku": "saya",
+    "gua": "saya",
+    "gue": "saya",
+    "gw": "saya",
+    "lu": "kamu",
+    "lo": "kamu",
+    "elu": "kamu",
+    "loe": "kamu",
     "yg": "yang",
     "min": "admin",
-    "admin": "admin",
     "kak": "kakak",
     "gan": "juragan",
     "bro": "saudara",
@@ -200,12 +215,57 @@ DEFAULT_SLANG_DICT = {
     "trs": "terus",
     "bgt": "banget",
 
+    # Kata Kerja Informal / Slang
+    "tau": "tahu",
+    "ksh": "beri",
+    "kasih": "beri",
+    "kasi": "beri",
+    "ngasih": "beri",
+    "pengen": "ingin",
+    "pgn": "ingin",
+    "pgen": "ingin",
+    "mau": "ingin",
+    "mw": "ingin",
+    "mo": "ingin",
+    "nanya": "tanya",
+    "tnya": "tanya",
+    "tny": "tanya",
+    "nyari": "cari",
+    "cri": "cari",
+    "spill": "beri tahu",
+    "infoin": "informasi",
+    "infokan": "informasi",
+    "bisa": "bisa",
+    "bs": "bisa",
+    "bsa": "bisa",
+
     # Topik Pendidikan & Kampus
     "kmpus": "kampus",
     "kmpusnya": "kampus",
     "kmpusny": "kampus",
+    "kampusnya": "kampus",
+    "univ": "universitas",
+    "univnya": "universitas",
+    "prodi": "program studi",
+    "prodimu": "program studi",
+    "prodinya": "program studi",
+    "jurusan": "program studi",
+    "jurusannya": "program studi",
+    "jurusanmu": "program studi",
+    "fakultasnya": "fakultas",
     "bya": "biaya",
+    "biayanya": "biaya",
     "dftr": "daftar",
+    "daftarnya": "daftar",
+    "pendaftarannya": "pendaftaran",
+    "pendaftaranya": "pendaftaran",
+    "beasiswanya": "beasiswa",
+    "syaratnya": "syarat",
+    "jadwalnya": "jadwal",
+    "kontaknya": "kontak",
+    "alamatnya": "alamat",
+    "posisinya": "lokasi",
+    "posisi": "lokasi",
     "mhs": "mahasiswa",
     "kulyah": "kuliah",
     "ap": "apa",
@@ -220,12 +280,11 @@ DEFAULT_SLANG_DICT = {
     "makasih": "terima kasih",
     "trims": "terima kasih",
     "thx": "terima kasih",
-    "jurusan": "program studi",
-    "prodi": "program studi",
-    "univ": "universitas",
-    "biayanya": "biaya",
-    "daftarnya": "daftar",
-    "pendaftarannya": "pendaftaran"
+    "wa": "whatsapp",
+    "telp": "telepon",
+    "tlp": "telepon",
+    "no": "nomor",
+    "nohp": "nomor telepon"
 }
 
 

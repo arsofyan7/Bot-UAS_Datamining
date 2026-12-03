@@ -45,6 +45,7 @@ Keluaran (Output Artifacts):
 import os
 import sys
 import json
+import time
 import argparse
 import numpy as np
 import pandas as pd
@@ -59,6 +60,15 @@ if ROOT_DIR not in sys.path:
 from src.preprocessing import TextPreprocessor
 from src.feature_extraction import FeatureExtractor
 from src.models import get_model, IntentClassifierPipeline
+from src.transformer_model import TransformerIntentClassifier, DEFAULT_TRANSFORMER_MODEL
+from src.benchmark import (
+    CLASSICAL_ML_PACKAGES,
+    TRANSFORMER_PACKAGES,
+    get_path_size_bytes,
+    get_process_memory_mb,
+    measure_inference_latency,
+    measure_library_stack_mb,
+)
 from src.evaluation import calculate_metrics, plot_and_save_confusion_matrix, evaluate_oos_threshold
 from src.utils import load_config, seed_everything, load_data, save_model
 
@@ -319,7 +329,158 @@ def run_all_experiments(dataset_path: str = "data/raw/dataset.csv", config_path:
     print_table(["Threshold", "OOS Rejection Rate", "Rejected Count"], e6_rows)
 
     # -------------------------------------------------------------------------
-    # MENYIMPAN ARTEFAK MODEL & LAPORAN EVALUASI
+    # E7: Benchmark 4 Model (MNB, LogReg, Linear SVM vs IndoBERT-Lite Transformer)
+    # -------------------------------------------------------------------------
+    print_section("E7: Benchmark 4 Model (Classical ML vs IndoBERT-Lite Transformer)")
+    lib_classical = measure_library_stack_mb(CLASSICAL_ML_PACKAGES)
+    lib_transformer = measure_library_stack_mb(TRANSFORMER_PACKAGES)
+
+    benchmark_models = {}
+    sample_eval_clean = X_eval_clean if X_eval_clean else X_train_clean
+    sample_eval_raw = [t.strip().lower() for t in (X_eval_raw if X_eval_raw else X_train_raw)]
+    oos_eval_raw = [t.strip().lower() for t in oos_texts]
+    X_inf_raw = [t[0].strip().lower() for t in informal_test_samples]
+
+    # A. Benchmark 3 Model Tradisional (MNB, LogReg, Linear SVM)
+    for model_name in candidate_models:
+        ram_before = get_process_memory_mb()
+        t0 = time.perf_counter()
+        vec = FeatureExtractor(vectorizer_type="tfidf", ngram_range=e3_configs[best_ngram]).vectorizer
+        clf = get_model(model_name, random_state=seed)
+        pipe = IntentClassifierPipeline(vec, clf)
+        pipe.fit(X_train_clean, y_train)
+        train_time_s = time.perf_counter() - t0
+
+        preds = pipe.predict(X_eval_clean)
+        cls_metrics = calculate_metrics(y_eval, preds)
+        rob_metrics = calculate_metrics(y_inf_true, pipe.predict(X_inf_clean))
+        oos_eval_05 = evaluate_oos_threshold(pipe, oos_eval_texts, ["OOS_REJECTED"] * len(oos_eval_texts), threshold=0.5)
+
+        model_path = f"models/{model_name}.joblib"
+        save_model(pipe, model_path)
+        size_bytes = get_path_size_bytes(model_path)
+        size_mb = size_bytes / (1024 * 1024)
+
+        t_load_0 = time.perf_counter()
+        loaded_pipe = IntentClassifierPipeline.load_model(model_path)
+        load_time_ms = (time.perf_counter() - t_load_0) * 1000.0
+        ram_after = get_process_memory_mb()
+
+        latency = measure_inference_latency(
+            lambda texts, p=loaded_pipe: p.predict_with_confidence(texts, oos_threshold=0.5),
+            sample_eval_clean,
+            warmup=3,
+            runs=20,
+        )
+
+        benchmark_models[model_name] = {
+            "paradigm": "Classical ML (TF-IDF)",
+            "model_id": model_name,
+            "accuracy": cls_metrics["accuracy"],
+            "macro_f1": cls_metrics["macro_f1"],
+            "macro_precision": cls_metrics["macro_precision"],
+            "macro_recall": cls_metrics["macro_recall"],
+            "robustness_accuracy": rob_metrics["accuracy"],
+            "oos_rejection_at_05": oos_eval_05["metrics"]["rejection_rate"],
+            "train_time_s": round(train_time_s, 4),
+            "load_time_ms": round(load_time_ms, 3),
+            "inference_latency_ms": latency["mean_ms"],
+            "peak_ram_mb": round(max(ram_before, ram_after), 2),
+            "ram_delta_mb": round(max(0.0, ram_after - ram_before), 2),
+            "model_size_bytes": size_bytes,
+            "model_size_kb": round(size_bytes / 1024.0, 2),
+            "model_size_mb": round(size_mb, 4),
+            "library_size_mb": lib_classical["total_mb"],
+            "total_deployment_mb": round(lib_classical["total_mb"] + size_mb, 2),
+        }
+
+    # B. Benchmark Model Ke-4: Transformer (indobenchmark/indobert-lite-base-p1)
+    print(f"[INFO] Melatih & mengevaluasi Transformer: {DEFAULT_TRANSFORMER_MODEL} ...")
+    X_train_tr = [t.strip().lower() for t in X_train_raw]
+    X_eval_tr = [t.strip().lower() for t in X_eval_raw]
+
+    ram_before_tr = get_process_memory_mb()
+    t0_tr = time.perf_counter()
+    tr_clf = TransformerIntentClassifier(model_name=DEFAULT_TRANSFORMER_MODEL, random_state=seed)
+    tr_clf.fit(X_train_tr, y_train)
+    train_time_tr_s = time.perf_counter() - t0_tr
+    ram_after_train_tr = get_process_memory_mb()
+
+    tr_preds = tr_clf.predict(X_eval_tr)
+    tr_metrics = calculate_metrics(y_eval, tr_preds)
+    tr_rob_metrics = calculate_metrics(y_inf_true, tr_clf.predict(X_inf_raw))
+    tr_oos_eval_05 = evaluate_oos_threshold(tr_clf, oos_eval_raw, ["OOS_REJECTED"] * len(oos_eval_raw), threshold=0.5)
+
+    experiment_results["E2_indobert_lite"] = tr_metrics
+
+    tr_model_dir = "models/indobert_lite"
+    tr_clf.save_model(tr_model_dir)
+    tr_size_bytes = get_path_size_bytes(tr_model_dir)
+    tr_size_mb = tr_size_bytes / (1024 * 1024)
+
+    t_load_tr_0 = time.perf_counter()
+    loaded_tr = TransformerIntentClassifier.load_model(tr_model_dir)
+    tr_load_time_ms = (time.perf_counter() - t_load_tr_0) * 1000.0
+    ram_after_load_tr = get_process_memory_mb()
+
+    tr_latency = measure_inference_latency(
+        lambda texts: loaded_tr.predict_with_confidence(texts, oos_threshold=0.5),
+        sample_eval_raw,
+        warmup=2,
+        runs=15,
+    )
+    ram_peak_tr = max(ram_before_tr, ram_after_train_tr, ram_after_load_tr, get_process_memory_mb())
+
+    benchmark_models["indobert_lite"] = {
+        "paradigm": "Transformer (IndoBERT-Lite)",
+        "model_id": DEFAULT_TRANSFORMER_MODEL,
+        "accuracy": tr_metrics["accuracy"],
+        "macro_f1": tr_metrics["macro_f1"],
+        "macro_precision": tr_metrics["macro_precision"],
+        "macro_recall": tr_metrics["macro_recall"],
+        "robustness_accuracy": tr_rob_metrics["accuracy"],
+        "oos_rejection_at_05": tr_oos_eval_05["metrics"]["rejection_rate"],
+        "train_time_s": round(train_time_tr_s, 3),
+        "load_time_ms": round(tr_load_time_ms, 2),
+        "inference_latency_ms": tr_latency["mean_ms"],
+        "peak_ram_mb": round(ram_peak_tr, 2),
+        "ram_delta_mb": round(max(0.0, ram_peak_tr - ram_before_tr), 2),
+        "model_size_bytes": tr_size_bytes,
+        "model_size_kb": round(tr_size_bytes / 1024.0, 2),
+        "model_size_mb": round(tr_size_mb, 2),
+        "library_size_mb": lib_transformer["total_mb"],
+        "total_deployment_mb": round(lib_transformer["total_mb"] + tr_size_mb, 2),
+    }
+
+    experiment_results["E7_Model_Benchmark"] = {
+        "models": benchmark_models,
+        "library_footprint": {
+            "classical_ml": lib_classical,
+            "transformer": lib_transformer,
+        },
+    }
+
+    e7_rows = []
+    for key in ["multinomial_nb", "logistic_regression", "linear_svm", "indobert_lite"]:
+        b = benchmark_models[key]
+        e7_rows.append([
+            key,
+            f"{b['accuracy']:.4f}",
+            f"{b['macro_f1']:.4f}",
+            f"{b['train_time_s']:.3f}s",
+            f"{b['load_time_ms']:.1f}ms",
+            f"{b['inference_latency_ms']:.2f}ms",
+            f"{b['peak_ram_mb']:.1f}MB",
+            f"{b['model_size_mb']:.2f}MB" if b["model_size_mb"] >= 1 else f"{b['model_size_kb']:.1f}KB",
+            f"{b['library_size_mb']:.1f}MB",
+        ])
+    print_table(
+        ["Model", "Acc", "Macro F1", "Train", "Load", "Latency", "Peak RAM", "Model Size", "Lib Size"],
+        e7_rows,
+    )
+
+    # -------------------------------------------------------------------------
+    # MENYIMPAN ARTEFAK MODEL & LAPORAN EVALUASI (JSON & TXT)
     # -------------------------------------------------------------------------
     print_section("Menyimpan Artefak Model & Laporan Eksperimen")
     
@@ -328,7 +489,110 @@ def run_all_experiments(dataset_path: str = "data/raw/dataset.csv", config_path:
     os.makedirs(os.path.dirname(metrics_path), exist_ok=True)
     with open(metrics_path, "w", encoding="utf-8") as f:
         json.dump(experiment_results, f, indent=2)
-    print(f"[SUCCESS] Hasil eksperimen tersimpan di: {metrics_path}")
+    print(f"[SUCCESS] Hasil eksperimen JSON tersimpan di: {metrics_path}")
+
+    # 2. Simpan Laporan Siap-Salin untuk Paper / Laporan ke TXT
+    txt_report_path = "reports/metrics/experiment_result.txt"
+    svm_b = benchmark_models["linear_svm"]
+    mnb_b = benchmark_models["multinomial_nb"]
+    lr_b = benchmark_models["logistic_regression"]
+    tr_b = benchmark_models["indobert_lite"]
+
+    best_cl_acc = max(mnb_b["accuracy"], lr_b["accuracy"], svm_b["accuracy"])
+    best_cl_f1 = max(mnb_b["macro_f1"], lr_b["macro_f1"], svm_b["macro_f1"])
+
+    lines = [
+        "==========================================================================================",
+        "LAPORAN HASIL EKSPERIMEN & BENCHMARK MODEL KLASIFIKASI INTENT (CLASSICAL ML VS TRANSFORMER)",
+        "==========================================================================================",
+        f"Dataset          : {dataset_path} (Train: {len(train_df)}, Eval: {len(eval_df)}, OOS: {len(oos_texts)})",
+        f"Random Seed      : {seed}",
+        f"Transformer Model: {DEFAULT_TRANSFORMER_MODEL}",
+        "",
+        "------------------------------------------------------------------------------------------",
+        "1. PERBANDINGAN PERFORMA KUALITAS & EFISIENSI 4 MODEL",
+        "------------------------------------------------------------------------------------------",
+        f"{'Model':<22} | {'Acc':<7} | {'MacroF1':<7} | {'OOS@0.5':<7} | {'Train(s)':<8} | {'Load(ms)':<9} | {'Lat(ms)':<8} | {'RAM(MB)':<8} | {'ModelSize':<10} | {'LibSize(MB)':<11}",
+        "-" * 114,
+    ]
+    for k in ["multinomial_nb", "logistic_regression", "linear_svm", "indobert_lite"]:
+        b = benchmark_models[k]
+        msize = f"{b['model_size_mb']:.2f} MB" if b["model_size_mb"] >= 1 else f"{b['model_size_kb']:.1f} KB"
+        lines.append(
+            f"{k:<22} | {b['accuracy']:<7.4f} | {b['macro_f1']:<7.4f} | {b['oos_rejection_at_05']:<7.1%} | {b['train_time_s']:<8.3f} | {b['load_time_ms']:<9.2f} | {b['inference_latency_ms']:<8.2f} | {b['peak_ram_mb']:<8.1f} | {msize:<10} | {b['library_size_mb']:<11.2f}"
+        )
+
+    cl_quality_str = f"Acc {best_cl_acc:.2%}, F1 {best_cl_f1:.4f}, OOS {svm_b['oos_rejection_at_05']:.1%}"
+    tr_quality_str = f"Acc {tr_b['accuracy']:.2%}, F1 {tr_b['macro_f1']:.4f}, OOS {tr_b['oos_rejection_at_05']:.1%}"
+    cl_train_str = f"{svm_b['train_time_s']:.4f} detik (SVM)"
+    tr_train_str = f"{tr_b['train_time_s']:.2f} detik (CPU)"
+    cl_load_str = f"{svm_b['load_time_ms']:.2f} ms"
+    tr_load_str = f"{tr_b['load_time_ms']:.2f} ms ({tr_b['load_time_ms']/1000:.2f} detik)"
+    cl_lat_str = f"{svm_b['inference_latency_ms']:.2f} ms / kalimat"
+    tr_lat_str = f"{tr_b['inference_latency_ms']:.2f} ms / kalimat"
+    cl_ram_str = f"{svm_b['peak_ram_mb']:.1f} MB (psutil RSS)"
+    tr_ram_str = f"{tr_b['peak_ram_mb']:.1f} MB (psutil RSS)"
+    cl_msize_str = f"{svm_b['model_size_kb']:.1f} KB (.joblib)"
+    tr_msize_str = f"{tr_b['model_size_mb']:.2f} MB (safetensors + tokenizer)"
+    cl_lsize_str = f"{lib_classical['total_mb']:.1f} MB (sklearn stack)"
+    tr_lsize_str = f"{lib_transformer['total_mb']:.1f} MB (torch + transformers stack)"
+    cl_tot_str = f"{svm_b['total_deployment_mb']:.2f} MB"
+    tr_tot_str = f"{tr_b['total_deployment_mb']:.2f} MB"
+
+    lines.extend([
+        "",
+        "------------------------------------------------------------------------------------------",
+        "2. TABEL ASPEK PENGUKURAN (SIAP SALIN KE PAPER / LAPORAN)",
+        "------------------------------------------------------------------------------------------",
+        f"{'Aspek Pengukuran':<28} | {'Classical ML (MNB / LogReg / SVM)':<36} | {'Transformer (IndoBERT-Lite)':<36}",
+        "-" * 106,
+        f"{'Kualitas Prediksi':<28} | {cl_quality_str:<36} | {tr_quality_str:<36}",
+        f"{'Waktu Training':<28} | {cl_train_str:<36} | {tr_train_str:<36}",
+        f"{'Waktu Load Model':<28} | {cl_load_str:<36} | {tr_load_str:<36}",
+        f"{'Inference Latency':<28} | {cl_lat_str:<36} | {tr_lat_str:<36}",
+        f"{'Penggunaan RAM (Peak)':<28} | {cl_ram_str:<36} | {tr_ram_str:<36}",
+        f"{'Ukuran File Model':<28} | {cl_msize_str:<36} | {tr_msize_str:<36}",
+        f"{'Ukuran Library Dependencies':<28} | {cl_lsize_str:<36} | {tr_lsize_str:<36}",
+        f"{'Total Deployment Size':<28} | {cl_tot_str:<36} | {tr_tot_str:<36}",
+        "",
+        "------------------------------------------------------------------------------------------",
+        "3. RINCIAN UKURAN LIBRARY DEPENDENCIES (TERUKUR DARI ENVIRONMENT)",
+        "------------------------------------------------------------------------------------------",
+        "A. Classical ML Stack: " + ", ".join([f"{k}={v}MB" for k, v in lib_classical["breakdown_mb"].items()]),
+        "B. Transformer Stack : " + ", ".join([f"{k}={v}MB" for k, v in lib_transformer["breakdown_mb"].items()]),
+        "",
+        "------------------------------------------------------------------------------------------",
+        "4. ASPEK PERBANDINGAN TAMBAHAN (ANALISIS ARSITEKTUR & DEPLOYMENT)",
+        "------------------------------------------------------------------------------------------",
+        "1. Kebutuhan Preprocessing:",
+        "   - Classical ML (TF-IDF) : Wajib menggunakan pembersihan ketat (case folding, normalisasi slang,",
+        "                             stopword removal, dan stemming Sastrawi) untuk menekan dimensi kosakata.",
+        "   - Transformer (IndoBERT): Hanya memerlukan pembersihan ringan (lowercase/trim). Stopword dan",
+        "                             imbuhan dipertahankan agar mekanisme Self-Attention menangkap konteks.",
+        "",
+        "2. Pemahaman Semantik & Out-of-Vocabulary (OOV):",
+        "   - Classical ML (TF-IDF) : Berbasis pencocokan leksikal (frekuensi kata). Rentan jika pengguna",
+        "                             memakai sinonim yang belum pernah muncul pada data latih.",
+        "   - Transformer (IndoBERT): Memanfaatkan contextual subword embeddings (WordPiece/SentencePiece)",
+        "                             dari korpus Bahasa Indonesia sehingga lebih adaptif terhadap variasi frasa.",
+        "",
+        "3. Interpretabilitas & Auditabilitas:",
+        "   - Classical ML (TF-IDF) : Tinggi. Bobot fitur n-gram per kelas dapat diaudit secara langsung.",
+        "   - Transformer (IndoBERT): Rendah (Black-box neural network), membutuhkan analisis attention/SHAP.",
+        "",
+        "4. Kesiapan Deployment (Edge / Serverless vs Dedicated Server):",
+        f"   - Classical ML (TF-IDF) : Sangat ideal untuk serverless/edge/container ringan (total ~{svm_b['total_deployment_mb']:.1f} MB,",
+        f"                             latensi ~{svm_b['inference_latency_ms']:.2f} ms).",
+        f"   - Transformer (IndoBERT): Membutuhkan resource RAM & storage jauh lebih besar (total ~{tr_b['total_deployment_mb']:.1f} MB,",
+        f"                             latensi ~{tr_b['inference_latency_ms']:.2f} ms), lebih cocok untuk server dengan GPU/RAM memadai.",
+        "",
+        f"5. Robustness (Uji Kalimat Informal/Typo): Classical SVM={svm_b['robustness_accuracy']:.2%} vs IndoBERT-Lite={tr_b['robustness_accuracy']:.2%}",
+        "==========================================================================================",
+    ])
+
+    with open(txt_report_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    print(f"[SUCCESS] Laporan siap-salin TXT tersimpan di: {txt_report_path}")
 
     # 2. Simpan Gambar Heatmap Confusion Matrix (300 DPI)
     fig_path = "reports/figures/confusion_matrix.png"

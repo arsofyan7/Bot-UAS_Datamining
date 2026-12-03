@@ -28,6 +28,7 @@ dari sistem klasifikasi intent NLP:
 
 import os
 import sys
+import time
 import yaml
 import streamlit as st
 
@@ -38,6 +39,7 @@ if ROOT_DIR not in sys.path:
 
 from src.preprocessing import TextPreprocessor
 from src.models import IntentClassifierPipeline
+from src.transformer_model import TransformerIntentClassifier
 from src.utils import load_config, load_model
 
 
@@ -86,6 +88,11 @@ INTENT_RESPONSES = {
         "- **Call Center:** (022) 7564108\n"
         "- **Jam Layanan:** Senin - Jumat (08.00 - 16.00 WIB)"
     ),
+    "profil_kampus": (
+        "🏛️ **Profil & Identitas Kampus:**\n\n"
+        "Kami adalah institusi perguruan tinggi swasta unggulan yang berfokus pada teknologi, sains data, dan bisnis digital. "
+        "Kampus kami telah terakreditasi **Unggul** oleh BAN-PT dan menyediakan program pendidikan jenjang D3, S1, hingga Pascasarjana dengan kurikulum berbasis industri."
+    ),
     "OOS_REJECTED": (
         "⚠️ **Pertanyaan di Luar Domain (Out-of-Scope):**\n\n"
         "Maaf, pertanyaan Anda tampaknya berada di luar cakupan topik pengetahuan sistem ini atau tingkat keyakinan model berada di bawah batas ambang (*OOS threshold*). "
@@ -101,10 +108,18 @@ INTENT_RESPONSES = {
 # -----------------------------------------------------------------------------
 # 2. PEMUATAN MODEL & PREPROCESSOR (@st.cache_resource)
 # -----------------------------------------------------------------------------
+MODEL_OPTIONS = {
+    "Linear SVM (Calibrated)": "linear_svm",
+    "Logistic Regression": "logistic_regression",
+    "Multinomial Naive Bayes": "multinomial_nb",
+    "Transformer (indobenchmark/indobert-lite-base-p1)": "indobert_lite",
+}
+
+
 @st.cache_resource
-def get_model_and_config():
+def get_config_and_preprocessor():
     """
-    Fungsi pemuatan model yang di-cache di memori agar inferensi berlangsung instan.
+    Memuat konfigurasi dan NLP preprocessor sekali saat server menyala.
     """
     try:
         config = load_config("config.yaml")
@@ -119,20 +134,36 @@ def get_model_and_config():
             "evaluation": {"oos_threshold": 0.5}
         }
 
-    # Muat model biner terbaik dari folder models/
-    model_path = os.path.join(ROOT_DIR, "models", "best_model.joblib")
-    model = None
+    preprocessor = TextPreprocessor()
+    return config, preprocessor
+
+
+@st.cache_resource
+def load_selected_model(model_key: str):
+    """
+    Memuat model yang dipilih (Classical ML .joblib atau Transformer IndoBERT-Lite).
+    """
+    if model_key == "indobert_lite":
+        tr_dir = os.path.join(ROOT_DIR, "models", "indobert_lite")
+        if os.path.exists(tr_dir):
+            try:
+                return TransformerIntentClassifier.load_model(tr_dir)
+            except Exception as e:
+                st.error(f"Gagal memuat model Transformer: {e}")
+        return None
+
+    candidate_path = os.path.join(ROOT_DIR, "models", f"{model_key}.joblib")
+    fallback_path = os.path.join(ROOT_DIR, "models", "best_model.joblib")
+    model_path = candidate_path if os.path.exists(candidate_path) else fallback_path
     if os.path.exists(model_path):
         try:
-            model = load_model(model_path)
+            return load_model(model_path)
         except Exception as e:
             st.error(f"Gagal memuat model: {e}")
-
-    preprocessor = TextPreprocessor()
-    return config, model, preprocessor
+    return None
 
 
-config, trained_model, preprocessor = get_model_and_config()
+config, preprocessor = get_config_and_preprocessor()
 
 # -----------------------------------------------------------------------------
 # 3. KONFIGURASI HALAMAN STREAMLIT
@@ -150,9 +181,18 @@ with st.sidebar:
     st.image("https://img.icons8.com/clouds/200/bot.png", width=100)
     st.title("⚙️ Kontrol Sistem")
 
+    selected_model_label = st.selectbox(
+        "Pilih Model Klasifikasi (4 Kandidat):",
+        options=list(MODEL_OPTIONS.keys()),
+        index=0,
+        help="Bandingkan langsung performa 3 model Classical ML (TF-IDF) dengan Transformer IndoBERT-Lite."
+    )
+    selected_model_key = MODEL_OPTIONS[selected_model_label]
+    trained_model = load_selected_model(selected_model_key)
+
     # Indikator Status Model
     if trained_model is not None:
-        st.success("🟢 **Model ML Terlatih Aktif**")
+        st.success(f"🟢 **Model Aktif:** `{selected_model_key}`")
         classes_list = getattr(trained_model, "classes_", [])
         st.caption(f"Kelas Intent ({len(classes_list)}): `{', '.join(classes_list[:4])}...`")
     else:
@@ -172,12 +212,20 @@ with st.sidebar:
 
     st.markdown("---")
     st.subheader("📊 Spesifikasi Riset")
-    st.markdown("""
-    - **Metrik Utama:** `Macro F1-Score`
-    - **Algoritma:** `Linear SVM (Calibrated)`
-    - **Fitur Teks:** `TF-IDF (Unigram + Bigram)`
-    - **Bahasa:** `Bahasa Indonesia (Sastrawi + Slang Dict)`
-    """)
+    if selected_model_key == "indobert_lite":
+        st.markdown("""
+        - **Metrik Utama:** `Macro F1-Score`
+        - **Algoritma:** `indobenchmark/indobert-lite-base-p1`
+        - **Fitur Teks:** `Contextual Self-Attention`
+        - **Preprocessing:** `Light Cleaning (Tanpa Stemming)`
+        """)
+    else:
+        st.markdown(f"""
+        - **Metrik Utama:** `Macro F1-Score`
+        - **Algoritma:** `{selected_model_label}`
+        - **Fitur Teks:** `TF-IDF (Unigram + Bigram)`
+        - **Bahasa:** `Bahasa Indonesia (Sastrawi + Slang Dict)`
+        """)
 
     # Tombol Reset Riwayat Chat
     if st.button("🗑️ Hapus Riwayat Chat"):
@@ -192,10 +240,16 @@ def infer_intent(user_text: str, threshold: float):
     """
     Eksekusi alur inferensi lengkap dari teks pengguna ke respon bot.
     """
-    # 1. Bersihkan kalimat masukan via NLP preprocessor
-    clean_text = preprocessor.transform(user_text, full_pipeline=True)
+    t0 = time.perf_counter()
+
+    # Transformer menggunakan teks ringan (tanpa stemming/stopword removal),
+    # sedangkan Classical ML menggunakan full preprocessing Sastrawi + Slang Dict.
+    if selected_model_key == "indobert_lite":
+        clean_text = user_text.strip().lower()
+    else:
+        clean_text = preprocessor.transform(user_text, full_pipeline=True)
     
-    # 2. Estimasi probabilitas kelas menggunakan model ML terlatih
+    # 2. Estimasi probabilitas kelas menggunakan model ML / Transformer terlatih
     if trained_model is not None:
         try:
             res_list = trained_model.predict_with_confidence([clean_text], oos_threshold=threshold)
@@ -225,10 +279,14 @@ def infer_intent(user_text: str, threshold: float):
             intent, conf = "program_studi", 0.91
         elif any(w in lower for w in ["kontak", "admin", "telepon", "whatsapp", "email"]):
             intent, conf = "kontak_layanan", 0.88
+        elif any(w in lower for w in ["profil", "tentang", "universitas apa", "kampus apa", "akreditasi"]):
+            intent, conf = "profil_kampus", 0.90
         else:
             intent, conf = "OOS_REJECTED", 0.32
         
         is_oos = conf < threshold or intent == "OOS_REJECTED"
+
+    latency_ms = (time.perf_counter() - t0) * 1000.0
 
     # 3. Ambil teks jawaban yang sesuai dari knowledge base
     reply = INTENT_RESPONSES.get(intent, INTENT_RESPONSES["OOS_REJECTED"])
@@ -238,6 +296,8 @@ def infer_intent(user_text: str, threshold: float):
         "clean_text": clean_text,
         "confidence": conf,
         "is_oos": is_oos,
+        "latency_ms": latency_ms,
+        "model_key": selected_model_key,
         "reply": reply
     }
 
@@ -269,12 +329,14 @@ for msg in st.session_state.messages:
             meta = msg["meta"]
             intent_str = meta["intent"]
             conf_val = meta["confidence"]
+            mkey = meta.get("model_key", "best_model")
+            lat_str = f" | `Latency: {meta['latency_ms']:.2f} ms`" if "latency_ms" in meta else ""
             
             # Tampilkan badge peringatan jika terdeteksi OOS
             if meta["is_oos"] and config.get("ui", {}).get("show_oos_warning", True):
-                st.caption(f"⚠️ `Intent: {intent_str}` | `Confidence: {conf_val:.2%}` *(Out-of-Scope Triggered)*")
+                st.caption(f"⚠️ `Model: {mkey}` | `Intent: {intent_str}` | `Confidence: {conf_val:.2%}`{lat_str} *(Out-of-Scope Triggered)*")
             else:
-                st.caption(f"🎯 `Intent: {intent_str}` | `Confidence: {conf_val:.2%}` | `Cleaned: \"{meta.get('clean_text', '')}\"`")
+                st.caption(f"🎯 `Model: {mkey}` | `Intent: {intent_str}` | `Confidence: {conf_val:.2%}`{lat_str} | `Cleaned: \"{meta.get('clean_text', '')}\"`")
 
 # Menerima masukan teks baru dari pengguna
 if user_prompt := st.chat_input("Tulis pertanyaan Anda di sini... (contoh: Berapa biaya pendaftaran kuliah?)"):
@@ -290,10 +352,12 @@ if user_prompt := st.chat_input("Tulis pertanyaan Anda di sini... (contoh: Berap
     with st.chat_message("assistant"):
         st.markdown(pred_res["reply"])
         if config.get("ui", {}).get("show_confidence_score", True):
+            mkey = pred_res.get("model_key", "best_model")
+            lat_str = f" | `Latency: {pred_res['latency_ms']:.2f} ms`" if "latency_ms" in pred_res else ""
             if pred_res["is_oos"] and config.get("ui", {}).get("show_oos_warning", True):
-                st.caption(f"⚠️ `Intent: {pred_res['intent']}` | `Confidence: {pred_res['confidence']:.2%}` *(Out-of-Scope Triggered)*")
+                st.caption(f"⚠️ `Model: {mkey}` | `Intent: {pred_res['intent']}` | `Confidence: {pred_res['confidence']:.2%}`{lat_str} *(Out-of-Scope Triggered)*")
             else:
-                st.caption(f"🎯 `Intent: {pred_res['intent']}` | `Confidence: {pred_res['confidence']:.2%}` | `Cleaned: \"{pred_res['clean_text']}\"`")
+                st.caption(f"🎯 `Model: {mkey}` | `Intent: {pred_res['intent']}` | `Confidence: {pred_res['confidence']:.2%}`{lat_str} | `Cleaned: \"{pred_res['clean_text']}\"`")
 
     # 4. Simpan balasan bot ke riwayat session state
     st.session_state.messages.append({

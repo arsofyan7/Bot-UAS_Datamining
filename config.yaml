@@ -34,7 +34,7 @@ models:
 evaluation:
   primary_metric: "macro_f1"
   cv_folds: 5
-  oos_threshold: 0.5
+  oos_threshold: 0.4
 
 ui:
   title: "Intent Classification Chatbot NLP"

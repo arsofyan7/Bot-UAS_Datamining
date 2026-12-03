@@ -34,6 +34,7 @@ htmlcov/
 # Model Weights & Binaries
 models/*.joblib
 models/*.pkl
+models/indobert_lite/
 !models/.gitkeep
 
 # Datasets (Prevent uploading heavy data, keep template and gitkeep)
