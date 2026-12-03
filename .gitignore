@@ -35,6 +35,8 @@ htmlcov/
 models/*.joblib
 models/*.pkl
 models/indobert_lite/
+models/fastembed_onnx/
+models/fastembed_cache/
 !models/.gitkeep
 
 # Datasets (Prevent uploading heavy data, keep template and gitkeep)

@@ -40,6 +40,7 @@ if ROOT_DIR not in sys.path:
 
 from src.preprocessing import TextPreprocessor
 from src.models import IntentClassifierPipeline
+from src.fastembed_model import FastEmbedIntentClassifier
 from src.transformer_model import TransformerIntentClassifier
 from src.utils import load_config, load_model
 
@@ -78,6 +79,10 @@ MODEL_OPTIONS = {
     "Linear SVM (Calibrated)": "linear_svm",
     "Logistic Regression": "logistic_regression",
     "Multinomial Naive Bayes": "multinomial_nb",
+    "Random Forest (Tree Ensemble)": "random_forest",
+    "LightGBM (Gradient Boosting)": "lightgbm",
+    "MLP Classifier (Neural Network)": "mlp",
+    "FastEmbed ONNX (MiniLM-L12-v2)": "fastembed_onnx",
     "Transformer (indobenchmark/indobert-lite-base-p1)": "indobert_lite",
 }
 
@@ -107,7 +112,7 @@ def get_config_and_preprocessor():
 @st.cache_resource
 def load_selected_model(model_key: str):
     """
-    Memuat model yang dipilih (Classical ML .joblib atau Transformer IndoBERT-Lite).
+    Memuat model yang dipilih (Classical ML .joblib, FastEmbed ONNX, atau Transformer IndoBERT-Lite).
     """
     if model_key == "indobert_lite":
         tr_dir = os.path.join(ROOT_DIR, "models", "indobert_lite")
@@ -116,6 +121,15 @@ def load_selected_model(model_key: str):
                 return TransformerIntentClassifier.load_model(tr_dir)
             except Exception as e:
                 st.error(f"Gagal memuat model Transformer: {e}")
+        return None
+
+    if model_key == "fastembed_onnx":
+        fe_dir = os.path.join(ROOT_DIR, "models", "fastembed_onnx")
+        if os.path.exists(fe_dir):
+            try:
+                return FastEmbedIntentClassifier.load_model(fe_dir)
+            except Exception as e:
+                st.error(f"Gagal memuat model FastEmbed ONNX: {e}")
         return None
 
     candidate_path = os.path.join(ROOT_DIR, "models", f"{model_key}.joblib")
@@ -148,10 +162,10 @@ with st.sidebar:
     st.title("⚙️ Kontrol Sistem")
 
     selected_model_label = st.selectbox(
-        "Pilih Model Klasifikasi (4 Kandidat):",
+        "Pilih Model Klasifikasi (8 Kandidat):",
         options=list(MODEL_OPTIONS.keys()),
         index=0,
-        help="Bandingkan langsung performa 3 model Classical ML (TF-IDF) dengan Transformer IndoBERT-Lite."
+        help="Bandingkan langsung performa 8 paradigma model: Classical ML, Ensemble, Neural Net, ONNX FastEmbed, dan Transformer IndoBERT-Lite."
     )
     selected_model_key = MODEL_OPTIONS[selected_model_label]
     trained_model = load_selected_model(selected_model_key)
@@ -182,7 +196,14 @@ with st.sidebar:
         st.markdown("""
         - **Metrik Utama:** `Macro F1-Score`
         - **Algoritma:** `indobenchmark/indobert-lite-base-p1`
-        - **Fitur Teks:** `Contextual Self-Attention`
+        - **Fitur Teks:** `Contextual Self-Attention (PyTorch)`
+        - **Preprocessing:** `Light Cleaning (Tanpa Stemming)`
+        """)
+    elif selected_model_key == "fastembed_onnx":
+        st.markdown("""
+        - **Metrik Utama:** `Macro F1-Score`
+        - **Algoritma:** `FastEmbed (MiniLM-L12-v2)`
+        - **Fitur Teks:** `Semantic Embedding (ONNX Runtime)`
         - **Preprocessing:** `Light Cleaning (Tanpa Stemming)`
         """)
     else:
@@ -210,7 +231,7 @@ def infer_intent(user_text: str, threshold: float):
 
     # Transformer menggunakan teks ringan (tanpa stemming/stopword removal),
     # sedangkan Classical ML menggunakan full preprocessing Sastrawi + Slang Dict.
-    if selected_model_key == "indobert_lite":
+    if selected_model_key in ("indobert_lite", "fastembed_onnx"):
         clean_text = user_text.strip().lower()
     else:
         clean_text = preprocessor.transform(user_text, full_pipeline=True)

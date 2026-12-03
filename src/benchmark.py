@@ -24,6 +24,24 @@ CLASSICAL_ML_PACKAGES = [
     "pandas",
 ]
 
+LIGHTGBM_PACKAGES = [
+    "lightgbm",
+    "scikit-learn",
+    "scipy",
+    "numpy",
+    "joblib",
+    "sastrawi",
+]
+
+FASTEMBED_ONNX_PACKAGES = [
+    "fastembed",
+    "onnxruntime",
+    "tokenizers",
+    "scikit-learn",
+    "numpy",
+    "joblib",
+]
+
 TRANSFORMER_PACKAGES = [
     "torch",
     "transformers",

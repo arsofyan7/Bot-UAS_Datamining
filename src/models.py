@@ -38,6 +38,9 @@ from sklearn.naive_bayes import MultinomialNB
 from sklearn.linear_model import LogisticRegression
 from sklearn.svm import LinearSVC
 from sklearn.calibration import CalibratedClassifierCV
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.neural_network import MLPClassifier
+from lightgbm import LGBMClassifier
 
 
 def get_model(model_type: str, random_state: int = 42, **kwargs) -> Any:
@@ -71,8 +74,40 @@ def get_model(model_type: str, random_state: int = 42, **kwargs) -> Any:
         base_svm = LinearSVC(C=c, random_state=random_state, max_iter=3000)
         return CalibratedClassifierCV(estimator=base_svm, cv=kwargs.get("cv", 3))
 
+    elif model_type in ["random_forest", "rf"]:
+        # Bagging Tree Ensemble (Random Forest)
+        n_estimators = kwargs.get("n_estimators", 150)
+        return RandomForestClassifier(
+            n_estimators=n_estimators,
+            random_state=random_state,
+            n_jobs=-1,
+        )
+
+    elif model_type in ["lightgbm", "lgbm"]:
+        # Gradient Boosted Decision Trees (LightGBM)
+        n_estimators = kwargs.get("n_estimators", 150)
+        return LGBMClassifier(
+            n_estimators=n_estimators,
+            learning_rate=kwargs.get("learning_rate", 0.1),
+            random_state=random_state,
+            verbose=-1,
+            n_jobs=-1,
+        )
+
+    elif model_type in ["mlp", "mlp_classifier", "neural_network"]:
+        # Classical Multi-Layer Perceptron (Artificial Neural Network)
+        hidden = kwargs.get("hidden_layer_sizes", (128, 64))
+        return MLPClassifier(
+            hidden_layer_sizes=hidden,
+            max_iter=kwargs.get("max_iter", 30),
+            early_stopping=True,
+            random_state=random_state,
+        )
+
     else:
-        raise ValueError(f"Model '{model_type}' tidak didukung. Pilih: multinomial_nb, logistic_regression, linear_svm.")
+        raise ValueError(
+            f"Model '{model_type}' tidak didukung. Pilih: multinomial_nb, logistic_regression, linear_svm, random_forest, lightgbm, mlp."
+        )
 
 
 def get_classifier(model_name: str, random_state: int = 42, **kwargs) -> Any:
