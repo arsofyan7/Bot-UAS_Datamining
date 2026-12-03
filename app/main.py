@@ -28,6 +28,7 @@ dari sistem klasifikasi intent NLP:
 
 import json
 import os
+import re
 import sys
 import time
 import yaml
@@ -42,6 +43,7 @@ from src.preprocessing import TextPreprocessor
 from src.models import IntentClassifierPipeline
 from src.fastembed_model import FastEmbedIntentClassifier
 from src.transformer_model import TransformerIntentClassifier
+from src.llm_generator import DEFAULT_LOCAL_LLM, LocalQwenResponder, format_facts_deterministic
 from src.utils import load_config, load_model
 
 
@@ -191,6 +193,19 @@ with st.sidebar:
     )
 
     st.markdown("---")
+    st.subheader("🗣️ Stage 2: Generator Jawaban")
+    nlg_mode = st.radio(
+        "Pilih Mode Penyusun Kalimat:",
+        options=[
+            "🤖 Natural NLG (Qwen2.5-0.5B-Instruct)",
+            "⚡ Cepat / JSON Terstruktur (Tanpa LLM)",
+        ],
+        index=0,
+        help="Stage 1 (ML/BERT) mendeteksi intent & menyaring OOS. Stage 2 menyusun jawaban natural dari fakta JSON."
+    )
+    use_llm = nlg_mode.startswith("🤖")
+
+    st.markdown("---")
     st.subheader("📊 Spesifikasi Riset")
     if selected_model_key == "indobert_lite":
         st.markdown("""
@@ -221,36 +236,33 @@ with st.sidebar:
 
 
 # -----------------------------------------------------------------------------
-# 5. FUNGSI LOGIKA INFERENSI & OOS GATE
+# 5. FUNGSI LOGIKA INFERENSI, MULTI-INTENT ROUTER, OOS GATE & STAGE 2 NLG
 # -----------------------------------------------------------------------------
-def infer_intent(user_text: str, threshold: float):
-    """
-    Eksekusi alur inferensi lengkap dari teks pengguna ke respon bot.
-    """
-    t0 = time.perf_counter()
+@st.cache_resource(show_spinner="Memuat model NLG lokal (Qwen2.5-0.5B-Instruct)...")
+def load_qwen_responder():
+    return LocalQwenResponder().load()
 
-    # Transformer menggunakan teks ringan (tanpa stemming/stopword removal),
-    # sedangkan Classical ML menggunakan full preprocessing Sastrawi + Slang Dict.
+
+def _predict_single_intent(text: str, threshold: float):
+    """Jalankan Stage 1 classifier pada satu fragmen teks."""
     if selected_model_key in ("indobert_lite", "fastembed_onnx"):
-        clean_text = user_text.strip().lower()
+        clean_text = text.strip().lower()
     else:
-        clean_text = preprocessor.transform(user_text, full_pipeline=True)
-    
-    # 2. Estimasi probabilitas kelas menggunakan model ML / Transformer terlatih
+        clean_text = preprocessor.transform(text, full_pipeline=True)
+
     if trained_model is not None:
         try:
             res_list = trained_model.predict_with_confidence([clean_text], oos_threshold=threshold)
             result = res_list[0]
             intent = result["intent"]
-            conf = result["confidence"]
-            is_oos = result["is_oos"] or intent in ["OOS_REJECTED", "OOS_DIFFERENT_DOMAIN"]
+            conf = float(result["confidence"])
+            is_oos = bool(result["is_oos"] or intent in ["OOS_REJECTED", "OOS_DIFFERENT_DOMAIN"])
         except Exception:
             pred = trained_model.predict([clean_text])[0]
             intent = pred
             conf = 0.85
             is_oos = False
     else:
-        # Fallback rule-based sementara jika model belum di-train
         lower = clean_text.lower()
         if any(w in lower for w in ["biaya", "bayar", "tarif", "uang"]):
             intent, conf = "biaya_pendaftaran", 0.92
@@ -270,23 +282,166 @@ def infer_intent(user_text: str, threshold: float):
             intent, conf = "profil_kampus", 0.90
         else:
             intent, conf = "OOS_REJECTED", 0.32
-        
         is_oos = conf < threshold or intent == "OOS_REJECTED"
 
-    latency_ms = (time.perf_counter() - t0) * 1000.0
+    return intent, conf, is_oos, clean_text
 
-    # 3. Ambil teks jawaban yang sesuai dari knowledge base
-    reply = INTENT_RESPONSES.get(intent, INTENT_RESPONSES["OOS_REJECTED"])
+
+def infer_intent(user_text: str, threshold: float, use_llm_nlg: bool = True):
+    """
+    Eksekusi alur Hybrid Fact-Grounded NLG:
+    Stage 1 (Router & OOS Gate) -> Ambil Fakta JSON -> Stage 2 (Qwen2.5-0.5B / Fallback).
+    """
+    t0 = time.perf_counter()
+
+    full_intent, full_conf, full_is_oos, full_clean = _predict_single_intent(user_text, threshold)
+    lower_raw = user_text.lower()
+
+    full_info_keywords = [
+        "informasi lengkap",
+        "info lengkap",
+        "semua info",
+        "semua informasi",
+        "profil lengkap",
+    ]
+    core_intents = [
+        "profil_kampus",
+        "program_studi",
+        "biaya_pendaftaran",
+        "syarat_masuk",
+        "jadwal_kuliah",
+        "beasiswa",
+        "lokasi_alamat",
+        "kontak_layanan",
+    ]
+
+    detected_intents = []
+    best_conf = full_conf
+
+    registration_openers = [
+        "mau daftar",
+        "ingin daftar",
+        "cara daftar",
+        "gimana daftar",
+        "bagaimana daftar",
+        "daftar kuliah",
+        "daftar ke kampus",
+        "mau kuliah",
+    ]
+    specific_topic_words = [
+        "lokasi", "alamat", "dimana", "di mana", "gedung",
+        "beasiswa", "kip", "prodi", "jurusan", "fakultas",
+        "kontak", "whatsapp", "wa", "telepon", "email", "admin",
+        "profil", "akreditasi",
+    ]
+
+    if any(kw in lower_raw for kw in full_info_keywords):
+        detected_intents = [k for k in core_intents if k in INTENT_RESPONSES]
+        best_conf = max(full_conf, 0.90)
+    elif any(kw in lower_raw for kw in registration_openers) and not any(w in lower_raw for w in specific_topic_words):
+        detected_intents = [k for k in ["syarat_masuk", "biaya_pendaftaran", "jadwal_kuliah"] if k in INTENT_RESPONSES]
+        best_conf = max(full_conf, 0.85)
+    else:
+        clauses = [
+            c.strip()
+            for c in re.split(r"[?,\n;]|(?:\s+(?:dan|terus|lalu|sama|serta)\s+)", user_text, flags=re.IGNORECASE)
+            if len(c.strip().split()) >= 2
+        ]
+        seen = set()
+        candidates = []
+        for clause in clauses:
+            c_intent, c_conf, c_oos, _ = _predict_single_intent(clause, threshold)
+            if not c_oos and c_intent in INTENT_RESPONSES and c_intent not in ("OOS_REJECTED", "OOS_DIFFERENT_DOMAIN"):
+                if c_intent not in seen:
+                    seen.add(c_intent)
+                    candidates.append((c_intent, c_conf))
+
+        if not full_is_oos and full_intent in INTENT_RESPONSES and full_intent not in ("OOS_REJECTED", "OOS_DIFFERENT_DOMAIN"):
+            if full_intent not in seen:
+                seen.add(full_intent)
+                candidates.insert(0, (full_intent, full_conf))
+
+        if candidates:
+            detected_intents = [item[0] for item in candidates[:3]]
+            best_conf = max(item[1] for item in candidates[:3])
+
+    router_ms = (time.perf_counter() - t0) * 1000.0
+
+    # OOS Gate: Tolak seketika tanpa memanggil LLM
+    if not detected_intents:
+        oos_data = INTENT_RESPONSES.get("OOS_REJECTED", {})
+        reply = oos_data.get("pesan", str(oos_data)) if isinstance(oos_data, dict) else str(oos_data)
+        return {
+            "intent": "OOS_REJECTED",
+            "intents": ["OOS_REJECTED"],
+            "clean_text": full_clean,
+            "confidence": full_conf,
+            "is_oos": True,
+            "router_ms": router_ms,
+            "llm_ms": 0.0,
+            "latency_ms": router_ms,
+            "model_key": selected_model_key,
+            "nlg_engine": "OOS Gate (LLM Skipped)",
+            "reply": reply,
+        }
+
+    # Ambil fakta JSON terstruktur sesuai intent yang terdeteksi
+    matched_facts = {k: INTENT_RESPONSES[k] for k in detected_intents if k in INTENT_RESPONSES}
+
+    # Stage 2: Susun jawaban dari fakta JSON
+    t_llm = time.perf_counter()
+    if use_llm_nlg:
+        try:
+            responder = load_qwen_responder()
+            reply = responder.generate_reply(user_text, matched_facts)
+            nlg_engine = DEFAULT_LOCAL_LLM
+        except Exception as exc:
+            reply = format_facts_deterministic(matched_facts)
+            nlg_engine = f"Fallback ({exc.__class__.__name__})"
+    else:
+        reply = format_facts_deterministic(matched_facts)
+        nlg_engine = "JSON Terstruktur"
+
+    llm_ms = (time.perf_counter() - t_llm) * 1000.0
+    total_ms = (time.perf_counter() - t0) * 1000.0
 
     return {
-        "intent": intent,
-        "clean_text": clean_text,
-        "confidence": conf,
-        "is_oos": is_oos,
-        "latency_ms": latency_ms,
+        "intent": ", ".join(detected_intents),
+        "intents": detected_intents,
+        "clean_text": full_clean,
+        "confidence": best_conf,
+        "is_oos": False,
+        "router_ms": router_ms,
+        "llm_ms": llm_ms,
+        "latency_ms": total_ms,
         "model_key": selected_model_key,
-        "reply": reply
+        "nlg_engine": nlg_engine,
+        "reply": reply,
     }
+
+
+def render_meta_caption(meta: dict):
+    """Tampilkan metadata routing Stage 1 dan NLG Stage 2 secara konsisten."""
+    if not meta or not config.get("ui", {}).get("show_confidence_score", True):
+        return
+    mkey = meta.get("model_key", "best_model")
+    intent_str = meta.get("intent", "-")
+    conf_val = float(meta.get("confidence", 0.0))
+    router_ms = float(meta.get("router_ms", meta.get("latency_ms", 0.0)))
+    llm_ms = float(meta.get("llm_ms", 0.0))
+    nlg_engine = meta.get("nlg_engine", "-")
+
+    if meta.get("is_oos") and config.get("ui", {}).get("show_oos_warning", True):
+        st.caption(
+            f"⚠️ `Router: {mkey}` | `Intent: {intent_str}` | `Confidence: {conf_val:.2%}` "
+            f"| `Router: {router_ms:.2f} ms` *(Out-of-Scope — LLM Tidak Dipanggil)*"
+        )
+    else:
+        st.caption(
+            f"🎯 `Router: {mkey}` | `Intent: {intent_str}` | `Confidence: {conf_val:.2%}` "
+            f"| `Router: {router_ms:.2f} ms` | `NLG ({nlg_engine}): {llm_ms:.0f} ms` "
+            f"| `Cleaned: \"{meta.get('clean_text', '')}\"`"
+        )
 
 
 # -----------------------------------------------------------------------------
@@ -312,18 +467,7 @@ if "messages" not in st.session_state:
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
-        if msg.get("meta") and config.get("ui", {}).get("show_confidence_score", True):
-            meta = msg["meta"]
-            intent_str = meta["intent"]
-            conf_val = meta["confidence"]
-            mkey = meta.get("model_key", "best_model")
-            lat_str = f" | `Latency: {meta['latency_ms']:.2f} ms`" if "latency_ms" in meta else ""
-            
-            # Tampilkan badge peringatan jika terdeteksi OOS
-            if meta["is_oos"] and config.get("ui", {}).get("show_oos_warning", True):
-                st.caption(f"⚠️ `Model: {mkey}` | `Intent: {intent_str}` | `Confidence: {conf_val:.2%}`{lat_str} *(Out-of-Scope Triggered)*")
-            else:
-                st.caption(f"🎯 `Model: {mkey}` | `Intent: {intent_str}` | `Confidence: {conf_val:.2%}`{lat_str} | `Cleaned: \"{meta.get('clean_text', '')}\"`")
+        render_meta_caption(msg.get("meta"))
 
 # Menerima masukan teks baru dari pengguna
 if user_prompt := st.chat_input("Tulis pertanyaan Anda di sini... (contoh: Berapa biaya pendaftaran kuliah?)"):
@@ -332,19 +476,14 @@ if user_prompt := st.chat_input("Tulis pertanyaan Anda di sini... (contoh: Berap
     with st.chat_message("user"):
         st.markdown(user_prompt)
 
-    # 2. Proses inferensi klasifikasi intent
-    pred_res = infer_intent(user_prompt, oos_threshold)
+    # 2. Proses inferensi klasifikasi intent + Stage 2 NLG
+    with st.spinner("Menyusun jawaban..."):
+        pred_res = infer_intent(user_prompt, oos_threshold, use_llm_nlg=use_llm)
 
     # 3. Tampilkan jawaban bot dan badge metadata
     with st.chat_message("assistant"):
         st.markdown(pred_res["reply"])
-        if config.get("ui", {}).get("show_confidence_score", True):
-            mkey = pred_res.get("model_key", "best_model")
-            lat_str = f" | `Latency: {pred_res['latency_ms']:.2f} ms`" if "latency_ms" in pred_res else ""
-            if pred_res["is_oos"] and config.get("ui", {}).get("show_oos_warning", True):
-                st.caption(f"⚠️ `Model: {mkey}` | `Intent: {pred_res['intent']}` | `Confidence: {pred_res['confidence']:.2%}`{lat_str} *(Out-of-Scope Triggered)*")
-            else:
-                st.caption(f"🎯 `Model: {mkey}` | `Intent: {pred_res['intent']}` | `Confidence: {pred_res['confidence']:.2%}`{lat_str} | `Cleaned: \"{pred_res['clean_text']}\"`")
+        render_meta_caption(pred_res)
 
     # 4. Simpan balasan bot ke riwayat session state
     st.session_state.messages.append({

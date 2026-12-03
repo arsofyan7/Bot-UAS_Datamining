@@ -1,12 +1,66 @@
 {
-  "biaya_pendaftaran": "💰 **Informasi Biaya Pendaftaran:**\n\nBiaya pendaftaran mahasiswa baru adalah **Rp 350.000** untuk program reguler dan **Rp 750.000** untuk program kelas internasional. Pembayaran dapat dilakukan melalui Virtual Account Bank mitra kami (Mandiri, BCA, BNI, BRI).",
-  "lokasi_alamat": "📍 **Lokasi & Alamat Kampus:**\n\nKampus utama berlokasi di **Jl. Telekomunikasi No. 1, Terusan Buahbatu, Sukapura, Kec. Dayeuhkolot, Kabupaten Bandung, Jawa Barat 40257**. Gedung rektorat dan admisi berada di Gedung Bangkit (Gedung A).",
-  "syarat_masuk": "📋 **Persyaratan Masuk & Dokumen Pendaftaran:**\n\n1. Scan Ijazah / Surat Keterangan Lulus (SKL) yang telah dilegalisir.\n2. Pas foto formal terbaru ukuran 4x6 latar belakang merah.\n3. Salinan Kartu Keluarga (KK) dan KTP / Kartu Pelajar.\n4. Scan rapor semester 1-5 (khusus jalur prestasi/nilai rapor).",
-  "jadwal_kuliah": "📅 **Jadwal & Kalender Akademik:**\n\nPerkuliahan semester ganjil dimulai pada **pertengahan September**. Masa orientasi mahasiswa baru (Ospek) diselenggarakan pada akhir Agustus, dan pengisian KRS dibuka mulai awal September.",
-  "beasiswa": "🎓 **Program Beasiswa Tersedia:**\n\nTersedia berbagai skema beasiswa:\n- **Beasiswa KIP-Kuliah** (bebas UKT + uang saku bulanan).\n- **Beasiswa Prestasi Akademik & Unggulan** (potongan 50% - 100% biaya pendidikan).\n- **Beasiswa Kemitraan Industri & Alumni**.",
-  "program_studi": "🏫 **Pilihan Program Studi (Prodi):**\n\nTersedia program sarjana (S1) dan vokasi (D3/D4) di antaranya: Informatika, Sistem Informasi, Sains Data, Teknik Elektro, Teknik Telekomunikasi, Desain Komunikasi Visual (DKV), dan Manajemen Bisnis Telekomunikasi.",
-  "kontak_layanan": "📞 **Kontak Layanan & Helpdesk Admisi:**\n\n- **WhatsApp Admisi:** +62 811-2345-6789\n- **Email:** admisi@universitas.ac.id\n- **Call Center:** (022) 7564108\n- **Jam Layanan:** Senin - Jumat (08.00 - 16.00 WIB)",
-  "profil_kampus": "🏛️ **Profil & Identitas Kampus:**\n\nKami adalah institusi perguruan tinggi swasta unggulan yang berfokus pada teknologi, sains data, dan bisnis digital. Kampus kami telah terakreditasi **Unggul** oleh BAN-PT dan menyediakan program pendidikan jenjang D3, S1, hingga Pascasarjana dengan kurikulum berbasis industri.",
-  "OOS_REJECTED": "⚠️ **Pertanyaan di Luar Domain (Out-of-Scope):**\n\nMaaf, pertanyaan Anda tampaknya berada di luar cakupan topik pengetahuan sistem ini atau tingkat keyakinan model berada di bawah batas ambang (*OOS threshold*). Silakan ajukan pertanyaan seputar informasi pendaftaran, biaya, beasiswa, jurusan, lokasi, atau kontak kampus.",
-  "OOS_DIFFERENT_DOMAIN": "⚠️ **Topik Tidak Relevan:**\n\nTopik ini berada di luar domain sistem chatbot kampus. Silakan tanyakan hal seputar penerimaan mahasiswa baru dan informasi akademik."
+  "biaya_pendaftaran": {
+    "reguler": "Rp 350.000",
+    "kelas_internasional": "Rp 750.000",
+    "metode_pembayaran": [
+      "Virtual Account Mandiri",
+      "Virtual Account BCA",
+      "Virtual Account BNI",
+      "Virtual Account BRI"
+    ]
+  },
+  "lokasi_alamat": {
+    "alamat": "Jl. Telekomunikasi No. 1, Terusan Buahbatu, Sukapura, Kec. Dayeuhkolot, Kabupaten Bandung, Jawa Barat 40257",
+    "gedung_admisi_dan_rektorat": "Gedung Bangkit (Gedung A)"
+  },
+  "syarat_masuk": {
+    "dokumen_wajib": [
+      "Scan Ijazah atau Surat Keterangan Lulus (SKL) yang telah dilegalisir",
+      "Pas foto formal terbaru ukuran 4x6 latar belakang merah",
+      "Salinan Kartu Keluarga (KK) dan KTP atau Kartu Pelajar",
+      "Scan rapor semester 1-5 (khusus jalur prestasi atau nilai rapor)"
+    ]
+  },
+  "jadwal_kuliah": {
+    "mulai_semester_ganjil": "Pertengahan September",
+    "masa_orientasi_ospek": "Akhir Agustus",
+    "pengisian_krs": "Awal September"
+  },
+  "beasiswa": {
+    "skema_beasiswa": [
+      "Beasiswa KIP-Kuliah (bebas UKT + uang saku bulanan)",
+      "Beasiswa Prestasi Akademik & Unggulan (potongan 50% - 100% biaya pendidikan)",
+      "Beasiswa Kemitraan Industri & Alumni"
+    ]
+  },
+  "program_studi": {
+    "jenjang": ["D3", "D4", "S1"],
+    "daftar_prodi": [
+      "Informatika",
+      "Sistem Informasi",
+      "Sains Data",
+      "Teknik Elektro",
+      "Teknik Telekomunikasi",
+      "Desain Komunikasi Visual (DKV)",
+      "Manajemen Bisnis Telekomunikasi"
+    ]
+  },
+  "kontak_layanan": {
+    "whatsapp_admisi": "+62 811-2345-6789",
+    "email": "admisi@universitas.ac.id",
+    "call_center": "(022) 7564108",
+    "jam_layanan": "Senin - Jumat (08.00 - 16.00 WIB)"
+  },
+  "profil_kampus": {
+    "deskripsi": "Perguruan tinggi swasta unggulan berfokus pada teknologi, sains data, dan bisnis digital",
+    "akreditasi": "Unggul oleh BAN-PT",
+    "jenjang_tersedia": ["D3", "S1", "Pascasarjana"],
+    "kurikulum": "Berbasis industri"
+  },
+  "OOS_REJECTED": {
+    "pesan": "Maaf, pertanyaan Anda berada di luar cakupan topik informasi pendaftaran kampus atau tingkat keyakinan model berada di bawah batas ambang (OOS threshold). Silakan tanyakan seputar biaya, lokasi, syarat masuk, jadwal kuliah, beasiswa, program studi, atau kontak layanan."
+  },
+  "OOS_DIFFERENT_DOMAIN": {
+    "pesan": "Topik ini berada di luar domain sistem chatbot kampus. Silakan tanyakan hal seputar penerimaan mahasiswa baru dan informasi akademik."
+  }
 }
