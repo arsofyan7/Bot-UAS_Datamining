@@ -55,23 +55,28 @@ intent-classification-nlp/
 ### 1. Folder `src/` (Core Logic Library)
 - **`src/preprocessing.py`**: Berisi kelas `TextPreprocessor`. Bertugas mengubah kalimat mentah menjadi bentuk baku. Menangani *case folding*, penghapusan karakter khusus, normalisasi kata tidak baku (*slang* seperti `dmn` $\rightarrow$ `dimana`), penghapusan kata umum (*stopwords*), dan pemenggalan kata dasar (*stemming*).
 - **`src/feature_extraction.py`**: Berisi kelas `FeatureExtractor`. Bertugas mengubah teks yang sudah bersih menjadi matriks vektor numerik menggunakan algoritma TF-IDF (*Term Frequency-Inverse Document Frequency*) dengan dukungan fitur N-Gram (Unigram dan Bigram).
-- **`src/models.py`**: Berisi fungsi `get_model()` untuk menginisialisasi algoritma (MultinomialNB, LogisticRegression, LinearSVM) dan kelas `IntentClassifierPipeline` yang menyatukan vectorizer dan classifier ke dalam satu kesatuan model yang dapat disimpan/dimuat via `joblib`.
+- **`src/models.py`**: Berisi fungsi `get_model()` untuk menginisialisasi 6 algoritma berbasis TF-IDF (`MultinomialNB`, `LogisticRegression`, `LinearSVM`, `RandomForest`, `LightGBM`, `MLPClassifier`) dan kelas `IntentClassifierPipeline` yang dapat disimpan/dimuat via `joblib`.
+- **`src/fastembed_model.py`**: Berisi `FastEmbedIntentClassifier` untuk inferensi semantic embedding (`MiniLM-L12-v2`) berbasis **ONNX Runtime** tanpa PyTorch.
+- **`src/transformer_model.py`**: Berisi `TransformerIntentClassifier` untuk *contextual embeddings* berbasis **IndoBERT-Lite** (`indobenchmark/indobert-lite-base-p1`) dengan `BertTokenizer` WordPiece + kalibrasi OOS.
+- **`src/benchmark.py`**: Berisi utilitas pengukuran efisiensi komputasi (*Training Time*, *Model Load Time*, *Inference Latency*, *Peak RAM* via `psutil`, *Model Size*, dan *Library Dependencies Size*).
 - **`src/evaluation.py`**: Berisi fungsi `calculate_metrics()`, `plot_and_save_confusion_matrix()`, dan `evaluate_oos_threshold()`. Bertugas menghitung metrik performa riset dengan fokus utama pada **Macro F1**.
 - **`src/utils.py`**: Menyediakan fungsi pembantu seperti `load_config()`, `seed_everything()` untuk menjamin replikasi hasil riset, serta fungsi baca/tulis berkas.
 
 ### 2. Folder `scripts/` (Automated Runners)
 - **`scripts/validate_dataset.py`**: Skrip mandiri yang memeriksa validitas dataset CSV sebelum dilakukan proses *training*. Memeriksa kelengkapan 8 kolom wajib, keabsahan nilai split (`train`, `val`, `test`, `oos-test`), serta mendeteksi kebocoran data (*Data Leakage*) jika ada kalimat pada data uji yang persis sama dengan data latih.
-- **`scripts/run_experiments.py`**: Skrip otomasi riset yang menjalankan eksperimen E0 hingga E6 secara berurutan, menampilkan tabel evaluasi di terminal, menyimpan log ke file JSON, menggambar Confusion Matrix, dan mengekspor model terbaik ke `models/best_model.joblib`.
+- **`scripts/generate_expanded_dataset.py`**: Generator dataset sintetis skala besar (10.800 baris unik bebas *data leakage*).
+- **`scripts/run_experiments.py`**: Skrip otomasi riset yang menjalankan eksperimen E0 hingga E7 (termasuk benchmark 8 model lintas paradigma), menyimpan log ke `experiment_results.json` & laporan siap salin `experiment_result.txt`, menggambar Confusion Matrix, dan mengekspor model ke folder `models/`.
 
 ### 3. Folder `app/` (Web User Interface)
-- **`app/main.py`**: Aplikasi web interaktif berbasis Streamlit. Memuat model terbaik yang telah dilatih, menyediakan antarmuka obrolan (*chat message*), memproses kalimat masukan secara *real-time*, menampilkan skor probabilitas keyakinan (*confidence score*), mendeteksi *Out-of-Scope*, dan membalas dengan respon yang sesuai.
+- **`app/main.py`**: Aplikasi web interaktif berbasis Streamlit. Mendukung pemilihan **8 kandidat model** secara *real-time*, memuat jawaban dari `data/intent_responses.json`, menampilkan skor keyakinan (*confidence score*), *latency (ms)*, serta mendeteksi *Out-of-Scope*.
 
 ### 4. Folder `data/`, `models/`, & `reports/` (Data & Artifacts)
+- **`data/intent_responses.json`**: Knowledge base pemetaan jawaban bot per kelas intent (terpisah dari kode UI agar mudah diganti domain).
 - **`data/raw/`**: Tempat meletakkan berkas CSV dataset mentah Anda (misal `dataset.csv`).
 - **`data/templates/dataset_template.csv`**: Contoh acuan format CSV dengan 8 kolom wajib.
-- **`models/best_model.joblib`**: Berkas biner pipeline model terbaik yang dihasilkan dari `run_experiments.py`.
+- **`models/`**: Menyimpan seluruh model terlatih (`best_model.joblib`, `multinomial_nb.joblib`, `logistic_regression.joblib`, `linear_svm.joblib`, `random_forest.joblib`, `lightgbm.joblib`, `mlp.joblib`, `fastembed_onnx/`, dan `indobert_lite/`).
 - **`reports/figures/`**: Folder keluaran gambar visualisasi analisis riset (contoh: `confusion_matrix.png`).
-- **`reports/metrics/`**: Folder penyimpanan log hasil evaluasi dalam format terstruktur JSON (`experiment_results.json`).
+- **`reports/metrics/`**: Folder penyimpanan log hasil evaluasi teknis (`experiment_results.json`) dan laporan teks siap salin (`experiment_result.txt`).
 
 ### 5. File Konfigurasi
 - **`config.yaml`**: Pusat kendali seluruh parameter sistem (random seed, path direktori, pilihan fitur, kandidat model, dan nilai ambang batas OOS).

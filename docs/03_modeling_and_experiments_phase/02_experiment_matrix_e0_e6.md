@@ -55,3 +55,13 @@ E6 (Out-of-Scope Thresholding)
 
 ### E6: Out-of-Scope (OOS) Threshold Analysis
 - **Tujuan:** Menemukan nilai batas ambang probabilitas optimal untuk menolak pertanyaan di luar topik (*Out-of-Scope rejection rate*).
+
+### E7: Benchmark 8 Model Lintas Paradigma & Resource Footprint
+- **Tujuan:** Membandingkan secara menyeluruh **8 paradigma model** (`MultinomialNB`, `LogisticRegression`, `LinearSVM`, `RandomForest`, `LightGBM`, `MLP`, `FastEmbed ONNX`, dan `IndoBERT-Lite`) dari sisi **Kualitas Prediksi** maupun **Efisiensi Komputasi & Deployment**.
+- **Metrik yang Dicatat (`src/benchmark.py`):**
+  - *Accuracy*, *Macro F1*, *Robustness*, dan *OOS Rejection @0.50*
+  - *Training Time (detik)*, *Model Load Time (ms)*, dan *Inference Latency (ms/kalimat)*
+  - *Peak RAM (MB via `psutil`)*, *Model File Size (KB/MB)*, *Library Dependencies Size (MB)*, serta *Total Deployment Size*
+- **Keluaran Laporan:** Disimpan dalam 2 format di `reports/metrics/`:
+  - `experiment_results.json` (data teknis lengkap beserta `dataset_summary`)
+  - `experiment_result.txt` (tabel perbandingan & analisis siap salin untuk laporan/paper UAS)

@@ -13,10 +13,11 @@ Aplikasi Streamlit berjalan secara reaktif. Setiap kali ada interaksi pengguna (
                        │
                        ▼
     ┌──────────────────────────────────────┐
-    │ 1. get_model_and_config()            │
-    │    - Menggunakan @st.cache_resource  │
-    │    - Load best_model.joblib sekali   │
-    │      saja ke dalam memory (RAM)      │
+    │ 1. get_config_and_preprocessor() &   │
+    │    load_intent_responses()           │
+    │    - Load config.yaml & JSON KB      │
+    │    - Load model terpilih via         │
+    │      @st.cache_resource              │
     └──────────────────┬───────────────────┘
                        │
                        ▼
@@ -29,6 +30,7 @@ Aplikasi Streamlit berjalan secara reaktif. Setiap kali ada interaksi pengguna (
                        ▼
     ┌──────────────────────────────────────┐
     │ 3. Render Sidebar Controls           │
+    │    - Dropdown Pemilih 8 Model AI     │
     │    - Slider OOS Threshold            │
     │    - Status Model Aktif              │
     │    - Tombol Reset Chat               │
@@ -38,16 +40,17 @@ Aplikasi Streamlit berjalan secara reaktif. Setiap kali ada interaksi pengguna (
     ┌──────────────────────────────────────┐
     │ 4. Render Riwayat Pesan Chat         │
     │    - Menampilkan bubble User/Bot     │
-    │    - Menampilkan Badge Confidence    │
+    │    - Menampilkan Model, Confidence,  │
+    │      dan Inference Latency (ms)      │
     └──────────────────┬───────────────────┘
                        │
                        ▼
     ┌──────────────────────────────────────┐
     │ 5. Event: Input Baru Pengguna        │
-    │    - TextPreprocessor.transform()    │
-    │    - IntentClassifierPipeline        │
-    │    - Evaluasi OOS Gate               │
-    │    - Append Respon ke Session State  │
+    │    - Full Preprocessing (TF-IDF) /   │
+    │      Light Cleaning (ONNX/IndoBERT)  │
+    │    - Evaluasi OOS Gate & Ukur Latency│
+    │    - Ambil Respon dari JSON KB       │
     └──────────────────────────────────────┘
 ```
 

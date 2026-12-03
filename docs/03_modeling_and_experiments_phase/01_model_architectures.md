@@ -32,15 +32,33 @@ Dokumen ini menjelaskan teori dan implementasi tiga algoritma *Supervised Learni
 
 ---
 
-## 4. Mekanisme Seleksi Model (Turnamen Model vs Ensemble Voting)
+## 4. Model Tambahan Lintas Paradigma (Tree, Boosting, Neural Net, ONNX, Transformer)
 
-### Bagaimana Sistem Memilih Algoritma Terbaik?
-Sistem tidak menjalankan 3 algoritma saat user sedang chat. Sebaliknya, proses pemilihan model dilakukan pada tahap eksperimen (**E2 Model Comparison** di `scripts/run_experiments.py`):
+Selain 3 model utama di atas, sistem ini juga mengimplementasikan 5 paradigma lanjutan untuk komparasi komprehensif:
 
-1. **Evaluasi Terstandarisasi:** Ketiga model (MultinomialNB, Logistic Regression, Linear SVM) dilatih pada data latih yang sama dan diuji pada data uji yang sama.
-2. **Kriteria Penilaian:**
-   - Skor **Macro F1** pada data evaluasi independen.
-   - Ketajaman kalibrasi probabilitas keyakinan (*confidence score sharpness*) untuk membedakan pertanyaan in-scope vs out-of-scope.
-3. **Persistensi Model Juara (*Champion Model*):** Model yang memenangkan turnamen (Linear SVM) disimpan ke berkas biner tunggal `models/best_model.joblib`.
-4. **Eksekusi di Production (Streamlit):** Web UI hanya memuat 1 model juara tersebut ke dalam RAM, sehingga respon balasan chat berlangsung instan (**< 50 milidetik**) dan hemat memori server.
+### A. Random Forest (`random_forest` — Bagging Tree Ensemble)
+- Menggabungkan 150 pohon keputusan (*decision trees*) yang dilatih pada subset fitur TF-IDF berbeda.
+- Memberikan sudut pandang performa algoritma berbasis pohon Data Mining pada ruang fitur teks berdimensi tinggi.
+
+### B. LightGBM (`lightgbm` — Gradient Boosted Decision Trees)
+- Membangun pohon keputusan secara sekuensial (*histogram-based gradient boosting*).
+- Terbukti menghasilkan **OOS Rejection tertinggi (`71.6%` pada threshold 0.50)** di antara 8 model yang diuji dengan ukuran library ringan (`227.1 MB`).
+
+### C. MLP Classifier (`mlp` — Classical Artificial Neural Network)
+- Jaringan saraf tiruan klasik (*Multi-Layer Perceptron* 2 hidden layer `(128, 64)`) di atas vektor TF-IDF sebagai jembatan sebelum masuk ke Deep Learning Transformer.
+
+### D. FastEmbed ONNX (`fastembed_onnx` — ONNX Semantic Embedding)
+- Diimplementasikan di `src/fastembed_model.py` menggunakan model `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` di atas **ONNX Runtime** tanpa PyTorch (`154.9 MB` library stack).
+- Memahami makna semantik multibahasa dengan latensi jauh lebih cepat dibanding PyTorch CPU.
+
+### E. IndoBERT-Lite (`indobert_lite` — Pretrained Indonesian Transformer)
+- Diimplementasikan di `src/transformer_model.py` menggunakan `indobenchmark/indobert-lite-base-p1` (arsitektur ALBERT) dengan `BertTokenizer` (WordPiece), *L2-normalized mean-pooling* pada `last_hidden_state`, dan *regularized logistic head* (`C=5.0`) agar kalibrasi probabilitas OOS tetap tajam.
+
+---
+
+## 5. Mekanisme Seleksi & Penggunaan di Web UI
+
+1. **Evaluasi Terstandarisasi:** Seluruh 8 model dilatih pada data `train` yang sama dan diuji pada data `val + test` serta `oos-test` yang identik (**E7 Model Benchmark** di `scripts/run_experiments.py`).
+2. **Persistensi Seluruh Kandidat:** Setiap model disimpan ke folder `models/` (`*.joblib`, `fastembed_onnx/`, `indobert_lite/`).
+3. **Eksekusi Interaktif (Streamlit):** Di `app/main.py`, pengguna dapat langsung memilih salah satu dari **8 model** pada sidebar untuk membandingkan prediksi, *confidence score*, dan *inference latency (ms)* secara langsung.
 

@@ -22,8 +22,8 @@ Klik pada tautan berkas `.md` di bawah untuk membaca dokumentasi modul terkait:
 - 📄 [02_feature_extraction.md](02_nlp_pipeline_phase/02_feature_extraction.md) — Konsep matematika ekstraksi fitur TF-IDF, N-Gram (Unigram vs Bigram), dan scaling sublinear TF.
 
 ### 🧠 03. Fase Modeling & Eksperimen
-- 📄 [01_model_architectures.md](03_modeling_and_experiments_phase/01_model_architectures.md) — Teori dan implementasi MultinomialNB, Logistic Regression, dan Calibrated Linear SVM.
-- 📄 [02_experiment_matrix_e0_e6.md](03_modeling_and_experiments_phase/02_experiment_matrix_e0_e6.md) — Desain riset dan metodologi matriks eksperimen E0 (Baseline) hingga E6 (OOS Analysis).
+- 📄 [01_model_architectures.md](03_modeling_and_experiments_phase/01_model_architectures.md) — Teori dan implementasi 8 paradigma model: MNB, LogReg, Linear SVM, Random Forest, LightGBM, MLP, FastEmbed ONNX, dan IndoBERT-Lite Transformer.
+- 📄 [02_experiment_matrix_e0_e6.md](03_modeling_and_experiments_phase/02_experiment_matrix_e0_e6.md) — Desain riset dan metodologi matriks eksperimen E0 (Baseline) hingga E7 (Benchmark 8 Model & Resource Footprint).
 - 📄 [03_oos_threshold_theory.md](03_modeling_and_experiments_phase/03_oos_threshold_theory.md) — Teori dan mekanisme filter Out-of-Scope (OOS) berbasis *Confidence Thresholding*.
 
 ### 📈 04. Fase Evaluasi & Analisis
@@ -51,11 +51,11 @@ Klik pada tautan berkas `.md` di bawah untuk membaca dokumentasi modul terkait:
 [ Feature Extraction: TF-IDF (Unigram + Bigram) ]
           │
           ▼
-[ Model Training & Eksperimen E0–E6 (scripts/run_experiments.py) ]
+[ Model Training & Eksperimen E0–E7 (scripts/run_experiments.py) ]
           │
-          ├─► [ Evaluasi Riset (Macro F1 & Confusion Matrix) ]
-          └─► [ Penyimpanan Model Terlatih (models/best_model.joblib) ]
+          ├─► [ Evaluasi Riset & Footprint (experiment_results.json & experiment_result.txt) ]
+          └─► [ Penyimpanan 8 Model Terlatih (models/*.joblib, fastembed_onnx/, indobert_lite/) ]
                     │
                     ▼
-          [ Web UI Chatbot Streamlit (app/main.py) ]
+          [ Web UI Chatbot Streamlit + 8-Model Selector (app/main.py + data/intent_responses.json) ]
 ```
