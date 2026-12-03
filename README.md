@@ -6,7 +6,10 @@ Proyek penelitian Data Mining / Natural Language Processing (NLP) berbasis pende
 
 ## 📌 Fitur Utama
 
-- **Domain-Agnostic Architecture**: Fleksibel untuk diterapkan pada berbagai domain percakapan; knowledge base jawaban dipisahkan di `data/intent_responses.json`.
+- **Domain-Agnostic Architecture**: Fleksibel untuk diterapkan pada berbagai domain percakapan; knowledge base **data/fakta terstruktur murni** dipisahkan di `data/intent_responses.json`.
+- **Hybrid Fact-Grounded NLG (2-Stage Pipeline)**:
+  - **Stage 1 (Router & OOS Gate)**: Klasifikasi intent cepat (< 50 ms) yang juga mendukung **Multi-Intent** (memecah 2–3 pertanyaan dalam satu pesan maupun *"informasi lengkap"*) serta menyaring pertanyaan *Out-of-Scope* sebelum menyentuh LLM.
+  - **Stage 2 (Response Composer)**: Menggunakan **`Qwen/Qwen2.5-0.5B-Instruct`** lokal (`src/llm_generator.py`) untuk merangkai kalimat pembuka natural dengan *refusal guard* dan menggabungkannya dengan fakta presisi dari JSON (**0% halusinasi**), atau mode **JSON Terstruktur (Tanpa LLM)** untuk latensi instan.
 - **Indonesian NLP Preprocessing Pipeline**: Pembersihan teks, case folding, normalisasi kata gaul/slang, stopword removal, dan stemming (khusus Classical ML; sementara model semantik/Transformer memakai *light cleaning* agar konteks terjaga).
 - **8 Model dari 8 Paradigma Berbeda**:
   1. **Multinomial Naive Bayes** (*Probabilistic TF-IDF*)
@@ -19,7 +22,7 @@ Proyek penelitian Data Mining / Natural Language Processing (NLP) berbasis pende
   8. **IndoBERT-Lite** (`indobenchmark/indobert-lite-base-p1` via *PyTorch + HuggingFace Transformers*)
 - **Benchmark Komputasi & Deployment Footprint (`E7`)**: Mengukur *Accuracy*, *Macro F1*, *OOS Rejection Rate*, *Training Time*, *Load Time*, *Inference Latency (ms)*, *Peak RAM (psutil)*, *Model Size*, dan *Library Dependencies Size*.
 - **Out-of-Scope (OOS) Detection**: Mendeteksi pertanyaan di luar domain menggunakan ambang batas confidence score (*OOS Threshold*).
-- **Interactive Web UI (Streamlit)**: Simulasi percakapan langsung dengan dropdown pemilih **8 kandidat model**, visualisasi *confidence score*, dan *latency* per pesan.
+- **Interactive Web UI (Streamlit)**: Simulasi percakapan langsung dengan dropdown pemilih **8 kandidat model (Stage 1)**, pemilih **mode Stage 2 NLG (`Qwen2.5-0.5B-Instruct` / `JSON Terstruktur`)**, visualisasi *confidence score*, dan *latency* per tahap.
 
 ---
 
@@ -31,7 +34,7 @@ intent-classification-nlp/
 │   ├── __init__.py
 │   └── main.py                     # Entry point Web UI Chatbot (Streamlit)
 ├── data/
-│   ├── intent_responses.json       # Knowledge base jawaban bot per kelas intent
+│   ├── intent_responses.json       # Knowledge base fakta terstruktur (data-only JSON) per intent
 │   ├── raw/                        # Dataset mentah (e.g., dataset.csv 10.800 baris)
 │   ├── processed/                  # Dataset hasil pembersihan & splitting
 │   └── templates/
@@ -43,6 +46,7 @@ intent-classification-nlp/
 │   ├── models.py                   # MNB, LogReg, Linear SVM, Random Forest, LightGBM, MLP
 │   ├── fastembed_model.py          # Classifier Semantic Embedding via ONNX (FastEmbed)
 │   ├── transformer_model.py        # Classifier Transformer (indobenchmark/indobert-lite-base-p1)
+│   ├── llm_generator.py            # Stage 2 Hybrid NLG (Qwen2.5-0.5B-Instruct) & JSON formatter
 │   ├── benchmark.py                # Pengukuran Latency, Peak RAM, Model Size & Library Size
 │   ├── evaluation.py               # Perhitungan Macro F1 & metrik OOS
 │   └── utils.py                    # Konfigurasi, seed, dan helper persistence

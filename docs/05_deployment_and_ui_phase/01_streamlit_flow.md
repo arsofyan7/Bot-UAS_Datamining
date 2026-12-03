@@ -30,9 +30,11 @@ Aplikasi Streamlit berjalan secara reaktif. Setiap kali ada interaksi pengguna (
                        ▼
     ┌──────────────────────────────────────┐
     │ 3. Render Sidebar Controls           │
-    │    - Dropdown Pemilih 8 Model AI     │
+    │    - Dropdown Pemilih 8 Model (Stg 1)│
     │    - Slider OOS Threshold            │
-    │    - Status Model Aktif              │
+    │    - Radio Mode Stage 2 NLG:         │
+    │      * Qwen2.5-0.5B-Instruct         │
+    │      * JSON Terstruktur (Tanpa LLM)  │
     │    - Tombol Reset Chat               │
     └──────────────────┬───────────────────┘
                        │
@@ -40,17 +42,18 @@ Aplikasi Streamlit berjalan secara reaktif. Setiap kali ada interaksi pengguna (
     ┌──────────────────────────────────────┐
     │ 4. Render Riwayat Pesan Chat         │
     │    - Menampilkan bubble User/Bot     │
-    │    - Menampilkan Model, Confidence,  │
-    │      dan Inference Latency (ms)      │
+    │    - Badge Router ms & NLG ms        │
     └──────────────────┬───────────────────┘
                        │
                        ▼
     ┌──────────────────────────────────────┐
     │ 5. Event: Input Baru Pengguna        │
-    │    - Full Preprocessing (TF-IDF) /   │
-    │      Light Cleaning (ONNX/IndoBERT)  │
-    │    - Evaluasi OOS Gate & Ukur Latency│
-    │    - Ambil Respon dari JSON KB       │
+    │    - Stage 1: Multi-Intent Splitter, │
+    │      Registration-Opener Router,     │
+    │      & OOS Gate (< 50 ms)            │
+    │    - Jika OOS: Tolak (LLM dilewati)  │
+    │    - Jika In-Scope: Ambil Fakta JSON │
+    │      -> Stage 2 (Qwen2.5-0.5B / JSON)│
     └──────────────────────────────────────┘
 ```
 
@@ -58,4 +61,4 @@ Aplikasi Streamlit berjalan secara reaktif. Setiap kali ada interaksi pengguna (
 
 ## 2. Optimasi Kinerja: `@st.cache_resource`
 
-Pemuatan model Machine Learning (`joblib.load`) dan inisialisasi kamus pra-pemrosesan membutuhkan waktu komputasi. Dengan decorator `@st.cache_resource`, model hanya dibaca satu kali saat aplikasi pertama kali menyala, sehingga waktu respon saat membalas pesan obrolan pengguna berlangsung sangat cepat (**< 50 milidetik**).
+Pemuatan model Machine Learning (`load_selected_model`), kamus pra-pemrosesan, maupun bobot `Qwen/Qwen2.5-0.5B-Instruct` (`load_qwen_responder`) membutuhkan waktu komputasi. Dengan decorator `@st.cache_resource`, seluruh model hanya dimuat satu kali ke memori saat aplikasi menyala sehingga interaksi chat berikutnya tetap responsif.

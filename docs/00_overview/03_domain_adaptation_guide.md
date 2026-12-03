@@ -24,7 +24,7 @@ Karena arsitektur sistem ini dirancang secara **Domain-Agnostic**, Anda **TIDAK 
 [ Langkah 5: Sesuaikan config.yaml ]
                         │
                         ▼
-[ Langkah 6: Update Jawaban Bot di app/main.py ]
+[ Langkah 6: Update Data Fakta JSON di data/intent_responses.json ]
                         │
                         ▼
 [ Langkah 7: Eksekusi Ulang Training & Buka Web UI ]
@@ -121,33 +121,26 @@ ui:
 
 ---
 
-### Langkah 6: Perbarui Template Jawaban Bot di `app/main.py`
-Buka berkas `app/main.py` dan sesuaikan dictionary `INTENT_RESPONSES` dengan respon informatif yang sesuai untuk setiap intent domain baru Anda:
+### Langkah 6: Perbarui Data Fakta di `data/intent_responses.json`
+Buka berkas `data/intent_responses.json` dan isi dengan **data/fakta terstruktur murni** untuk setiap intent domain baru Anda (tanpa perlu menulis template kalimat panjang—Stage 2 `LocalQwenResponder` atau `format_facts_deterministic` akan menyusunnya otomatis):
 
-```python
-# app/main.py
-INTENT_RESPONSES = {
-    "jadwal_dokter": (
-        "👨‍⚕️ **Jadwal Dokter Spesialis:**\n\n"
-        "- Dokter Anak: Senin - Jumat (09.00 - 14.00 WIB)\n"
-        "- Dokter Penyakit Dalam: Senin - Sabtu (10.00 - 16.00 WIB)\n"
-        "- Dokter Kandungan: Selasa & Kamis (13.00 - 18.00 WIB)"
-    ),
-    "biaya_rawat_inap": (
-        "🏥 **Tarif Kamar Rawat Inap (Per Hari):**\n\n"
-        "- Kamar Kelas 3: Rp 200.000\n"
-        "- Kamar Kelas 1: Rp 600.000\n"
-        "- Kamar VIP: Rp 1.250.000 (termasuk konsumsi & fasilitas sofa penunggu)."
-    ),
-    "cara_pendaftaran_bpjs": (
-        "💳 **Alur Pendaftaran Pasien BPJS:**\n\n"
-        "1. Bawa kartu BPJS aktif & surat rujukan dari Faskes Tingkat 1 (Puskesmas/Klinik).\n"
-        "2. Ambil antrean di loket admisi Gedung B lantai 1.\n"
-        "3. Tunjukkan KTP dan kartu BPJS kepada petugas verifikasi."
-    ),
-    "kontak_darurat": (
-        "🚨 **Kontak Layanan Gawat Darurat (24 Jam):**\n\n"
-        "- **Hotline IGD:** (021) 555-1199\n"
+```json
+{
+  "jadwal_dokter": {
+    "dokter_anak": "Senin - Jumat (09.00 - 14.00 WIB)",
+    "dokter_penyakit_dalam": "Senin - Sabtu (10.00 - 16.00 WIB)",
+    "dokter_kandungan": "Selasa & Kamis (13.00 - 18.00 WIB)"
+  },
+  "biaya_rawat_inap": {
+    "kamar_kelas_3": "Rp 200.000 / hari",
+    "kamar_kelas_1": "Rp 600.000 / hari",
+    "kamar_vip": "Rp 1.250.000 / hari (termasuk konsumsi & sofa penunggu)"
+  },
+  "OOS_REJECTED": {
+    "pesan": "Maaf, saya hanya dapat membantu informasi layanan rumah sakit."
+  }
+}
+```
         "- **Layanan Ambulans:** 119\n"
         "- **WhatsApp Informasi:** 0812-9988-7766"
     ),

@@ -31,8 +31,8 @@ Klik pada tautan berkas `.md` di bawah untuk membaca dokumentasi modul terkait:
 - 📄 [02_error_analysis.md](04_evaluation_phase/02_error_analysis.md) — Cara membaca visualisasi Confusion Matrix heatmap dan menginterpretasikan log metrik JSON.
 
 ### 🖥️ 05. Fase Deployment & Web UI
-- 📄 [01_streamlit_flow.md](05_deployment_and_ui_phase/01_streamlit_flow.md) — Arsitektur runtime Web UI Streamlit, penanganan session state, dan optimasi resource cache.
-- 📄 [02_how_to_run_and_troubleshoot.md](05_deployment_and_ui_phase/02_how_to_run_and_troubleshoot.md) — Daftar perintah eksekusi CLI lengkap dan panduan solusi kendala teknis (*troubleshooting*).
+- 📄 [01_streamlit_flow.md](05_deployment_and_ui_phase/01_streamlit_flow.md) — Arsitektur runtime Web UI Streamlit, alur 2-Stage Hybrid NLG (`Router + Qwen2.5-0.5B`), session state, dan optimasi resource cache.
+- 📄 [02_how_to_run_and_troubleshoot.md](05_deployment_and_ui_phase/02_how_to_run_and_troubleshoot.md) — Daftar perintah eksekusi CLI lengkap dan panduan solusi kendala teknis (*troubleshooting*, termasuk `HF_HUB_DISABLE_XET`).
 
 ---
 
@@ -57,5 +57,6 @@ Klik pada tautan berkas `.md` di bawah untuk membaca dokumentasi modul terkait:
           └─► [ Penyimpanan 8 Model Terlatih (models/*.joblib, fastembed_onnx/, indobert_lite/) ]
                     │
                     ▼
-          [ Web UI Chatbot Streamlit + 8-Model Selector (app/main.py + data/intent_responses.json) ]
+          [ Web UI Chatbot Streamlit: Stage 1 Router (8 Model) + Stage 2 Hybrid NLG (Qwen2.5-0.5B / JSON) ]
+          [                     (app/main.py + src/llm_generator.py + data/intent_responses.json)         ]
 ```

@@ -59,47 +59,44 @@ Pengembangan proyek ini mengikuti 6 tahapan standar industri **CRISP-DM (*Cross-
 - Evaluasi stabilitas dengan 5-Fold Stratified Cross-Validation dan analisis ambang batas penolakan Out-of-Scope (OOS).
 
 ### Tahap 6: Deployment
-- Penyajian model dalam antarmuka Web UI Chatbot berbasis **Streamlit** dengan *real-time confidence badge* dan mekanisme penolakan OOS otomatis.
+- Penyajian model dalam antarmuka Web UI Chatbot berbasis **Streamlit** dengan arsitektur **Hybrid Fact-Grounded NLG**:
+  - **Stage 1 (Router & OOS Gate)**: Memilih salah satu dari 8 model terlatih untuk mendeteksi 1 atau beberapa intent sekaligus (*multi-intent clause splitting*), lalu menolak pertanyaan *Out-of-Scope* secara instan tanpa memanggil LLM.
+  - **Stage 2 (Response Composer)**: Mengambil data fakta terstruktur dari `data/intent_responses.json` dan menyusunnya melalui **`Qwen/Qwen2.5-0.5B-Instruct`** lokal (`src/llm_generator.py`) atau mode cepat **`JSON Terstruktur (Tanpa LLM)`**.
 
 ---
 
 ## 3. Diagram Alur Data End-to-End
 
 ```text
-[ Input Pengguna: "brp bya dftr mhs baru?" ]
+[ Input Pengguna: "brp bya dftr dan alamatnya dmn?" ]
                      │
                      ▼
-       ┌───────────────────────────┐
-       │ 1. TextPreprocessor       │
-       │    - Slang Normalization  │ -> "berapa biaya daftar mahasiswa baru"
-       │    - Stopword & Cleaning  │
-       └─────────────┬─────────────┘
+       ┌───────────────────────────────────┐
+       │ 1. Stage 1: Multi-Intent Router   │
+       │    - Clause Splitter + Preprocess │ -> ["biaya_pendaftaran", "lokasi_alamat"]
+       │    - 8-Model Classifier           │ -> Confidence >= OOS Threshold
+       └─────────────┬─────────────────────┘
                      │
                      ▼
-       ┌───────────────────────────┐
-       │ 2. TF-IDF Feature Vector  │ -> Sparse Vector Matrix [1 x V]
-       │    - Unigram + Bigram     │
-       └─────────────┬─────────────┘
+       ┌───────────────────────────────────┐
+       │ 2. OOS Decision Gate              │
+       │    - Jika OOS -> Tolak instan     │ (LLM tidak dipanggil, ~2-40 ms)
+       │    - Jika In-Scope -> Ambil JSON  │ -> data/intent_responses.json
+       └─────────────┬─────────────────────┘
                      │
                      ▼
-       ┌───────────────────────────┐
-       │ 3. Linear SVM (Calibrated)│
-       │    - Predict Intent Class │ -> "biaya_pendaftaran"
-       │    - Estimate Confidence  │ -> 77.17%
-       └─────────────┬─────────────┘
+       ┌───────────────────────────────────┐
+       │ 3. Stage 2: Hybrid NLG Composer   │
+       │    - Qwen2.5-0.5B-Instruct        │ -> Pembuka natural + Fakta JSON presisi
+       │      (atau Mode JSON Terstruktur) │
+       └─────────────┬─────────────────────┘
                      │
                      ▼
-       ┌───────────────────────────┐
-       │ 4. OOS Decision Gate      │
-       │    - Is Conf >= 50.0%?    │ -> YA (In-Scope)
-       └─────────────┬─────────────┘
-                     │
-                     ▼
-       ┌───────────────────────────┐
-       │ 5. UI Response Generator  │
-       │    - Render Bot Message   │ -> "💰 Biaya pendaftaran reguler Rp 350.000..."
-       │    - Show Confidence Tag  │ -> 🎯 Intent: biaya_pendaftaran | Conf: 77.17%
-       └───────────────────────────┘
+       ┌───────────────────────────────────┐
+       │ 4. UI Response & Telemetry        │
+       │    - Render Bot Message           │
+       │    - Badge Router ms & NLG ms     │
+       └───────────────────────────────────┘
 ```
 
 ---
