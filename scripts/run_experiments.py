@@ -137,7 +137,32 @@ def run_all_experiments(dataset_path: str = "data/raw/dataset.csv", config_path:
         "berapa kurs dollar ke rupiah"
     ]
 
-    experiment_results = {}
+    intent_breakdown = {}
+    for intent_name in sorted(df["intent"].unique()):
+        sub = df[df["intent"] == intent_name]
+        intent_breakdown[str(intent_name)] = {
+            "total": int(len(sub)),
+            "train": int((sub["split"] == "train").sum()),
+            "val": int((sub["split"] == "val").sum()),
+            "test": int((sub["split"] == "test").sum()),
+            "oos_test": int((sub["split"] == "oos-test").sum()),
+        }
+
+    dataset_summary = {
+        "dataset_path": dataset_path,
+        "total_rows": int(len(df)),
+        "in_scope_classes": int(len(set(y_train))),
+        "splits": {
+            "train": int(len(train_df)),
+            "val": int(len(val_df)),
+            "test": int(len(test_df)),
+            "eval_combined": int(len(eval_df)),
+            "oos_test": int(len(oos_df)),
+        },
+        "intent_breakdown": intent_breakdown,
+    }
+
+    experiment_results = {"dataset_summary": dataset_summary}
     preprocessor = TextPreprocessor()
 
     # Pra-pemrosesan Teks (Full Pipeline vs Minimal Pipeline)
@@ -505,16 +530,31 @@ def run_all_experiments(dataset_path: str = "data/raw/dataset.csv", config_path:
         "==========================================================================================",
         "LAPORAN HASIL EKSPERIMEN & BENCHMARK MODEL KLASIFIKASI INTENT (CLASSICAL ML VS TRANSFORMER)",
         "==========================================================================================",
-        f"Dataset          : {dataset_path} (Train: {len(train_df)}, Eval: {len(eval_df)}, OOS: {len(oos_texts)})",
+        f"Dataset          : {dataset_path} (Total: {len(df)} baris)",
+        f"Pembagian Split  : Train={len(train_df)}, Val={len(val_df)}, Test={len(test_df)} (Eval Gabungan={len(eval_df)}), OOS-Test={len(oos_texts)}",
         f"Random Seed      : {seed}",
         f"Transformer Model: {DEFAULT_TRANSFORMER_MODEL}",
+        "",
+        "------------------------------------------------------------------------------------------",
+        "0. RINGKASAN DATASET YANG DIGUNAKAN DALAM TRAINING & EVALUASI",
+        "------------------------------------------------------------------------------------------",
+        f"{'Nama Kelas Intent':<24} | {'Train':<7} | {'Val':<7} | {'Test':<7} | {'OOS-Test':<9} | {'Total':<7}",
+        "-" * 74,
+    ]
+    for iname, icounts in intent_breakdown.items():
+        lines.append(
+            f"{iname:<24} | {icounts['train']:<7} | {icounts['val']:<7} | {icounts['test']:<7} | {icounts['oos_test']:<9} | {icounts['total']:<7}"
+        )
+    lines.extend([
+        "-" * 74,
+        f"{'TOTAL KESELURUHAN':<24} | {len(train_df):<7} | {len(val_df):<7} | {len(test_df):<7} | {len(oos_df):<9} | {len(df):<7}",
         "",
         "------------------------------------------------------------------------------------------",
         "1. PERBANDINGAN PERFORMA KUALITAS & EFISIENSI 4 MODEL",
         "------------------------------------------------------------------------------------------",
         f"{'Model':<22} | {'Acc':<7} | {'MacroF1':<7} | {'OOS@0.5':<7} | {'Train(s)':<8} | {'Load(ms)':<9} | {'Lat(ms)':<8} | {'RAM(MB)':<8} | {'ModelSize':<10} | {'LibSize(MB)':<11}",
         "-" * 114,
-    ]
+    ])
     for k in ["multinomial_nb", "logistic_regression", "linear_svm", "indobert_lite"]:
         b = benchmark_models[k]
         msize = f"{b['model_size_mb']:.2f} MB" if b["model_size_mb"] >= 1 else f"{b['model_size_kb']:.1f} KB"

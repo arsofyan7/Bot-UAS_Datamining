@@ -26,6 +26,7 @@ dari sistem klasifikasi intent NLP:
      -> OOS Threshold Gate -> Template Jawaban Domain -> Render Tampilan.
 """
 
+import json
 import os
 import sys
 import time
@@ -46,63 +47,28 @@ from src.utils import load_config, load_model
 # -----------------------------------------------------------------------------
 # 1. BASIS PENGETAHUAN & PEMETAAN RESPON INTENT (KNOWLEDGE BASE)
 # -----------------------------------------------------------------------------
-# Dictionary ini memetakan kelas intent hasil klasifikasi ke jawaban informatif bot.
-INTENT_RESPONSES = {
-    "biaya_pendaftaran": (
-        "💰 **Informasi Biaya Pendaftaran:**\n\n"
-        "Biaya pendaftaran mahasiswa baru adalah **Rp 350.000** untuk program reguler dan **Rp 750.000** untuk program kelas internasional. "
-        "Pembayaran dapat dilakukan melalui Virtual Account Bank mitra kami (Mandiri, BCA, BNI, BRI)."
-    ),
-    "lokasi_alamat": (
-        "📍 **Lokasi & Alamat Kampus:**\n\n"
-        "Kampus utama berlokasi di **Jl. Telekomunikasi No. 1, Terusan Buahbatu, Sukapura, Kec. Dayeuhkolot, Kabupaten Bandung, Jawa Barat 40257**. "
-        "Gedung rektorat dan admisi berada di Gedung Bangkit (Gedung A)."
-    ),
-    "syarat_masuk": (
-        "📋 **Persyaratan Masuk & Dokumen Pendaftaran:**\n\n"
-        "1. Scan Ijazah / Surat Keterangan Lulus (SKL) yang telah dilegalisir.\n"
-        "2. Pas foto formal terbaru ukuran 4x6 latar belakang merah.\n"
-        "3. Salinan Kartu Keluarga (KK) dan KTP / Kartu Pelajar.\n"
-        "4. Scan rapor semester 1-5 (khusus jalur prestasi/nilai rapor)."
-    ),
-    "jadwal_kuliah": (
-        "📅 **Jadwal & Kalender Akademik:**\n\n"
-        "Perkuliahan semester ganjil dimulai pada **pertengahan September**. "
-        "Masa orientasi mahasiswa baru (Ospek) diselenggarakan pada akhir Agustus, dan pengisian KRS dibuka mulai awal September."
-    ),
-    "beasiswa": (
-        "🎓 **Program Beasiswa Tersedia:**\n\n"
-        "Tersedia berbagai skema beasiswa:\n"
-        "- **Beasiswa KIP-Kuliah** (bebas UKT + uang saku bulanan).\n"
-        "- **Beasiswa Prestasi Akademik & Unggulan** (potongan 50% - 100% biaya pendidikan).\n"
-        "- **Beasiswa Kemitraan Industri & Alumni**."
-    ),
-    "program_studi": (
-        "🏫 **Pilihan Program Studi (Prodi):**\n\n"
-        "Tersedia program sarjana (S1) dan vokasi (D3/D4) di antaranya: Informatika, Sistem Informasi, Sains Data, Teknik Elektro, Teknik Telekomunikasi, Desain Komunikasi Visual (DKV), dan Manajemen Bisnis Telekomunikasi."
-    ),
-    "kontak_layanan": (
-        "📞 **Kontak Layanan & Helpdesk Admisi:**\n\n"
-        "- **WhatsApp Admisi:** +62 811-2345-6789\n"
-        "- **Email:** admisi@universitas.ac.id\n"
-        "- **Call Center:** (022) 7564108\n"
-        "- **Jam Layanan:** Senin - Jumat (08.00 - 16.00 WIB)"
-    ),
-    "profil_kampus": (
-        "🏛️ **Profil & Identitas Kampus:**\n\n"
-        "Kami adalah institusi perguruan tinggi swasta unggulan yang berfokus pada teknologi, sains data, dan bisnis digital. "
-        "Kampus kami telah terakreditasi **Unggul** oleh BAN-PT dan menyediakan program pendidikan jenjang D3, S1, hingga Pascasarjana dengan kurikulum berbasis industri."
-    ),
-    "OOS_REJECTED": (
-        "⚠️ **Pertanyaan di Luar Domain (Out-of-Scope):**\n\n"
-        "Maaf, pertanyaan Anda tampaknya berada di luar cakupan topik pengetahuan sistem ini atau tingkat keyakinan model berada di bawah batas ambang (*OOS threshold*). "
-        "Silakan ajukan pertanyaan seputar informasi pendaftaran, biaya, beasiswa, jurusan, lokasi, atau kontak kampus."
-    ),
-    "OOS_DIFFERENT_DOMAIN": (
-        "⚠️ **Topik Tidak Relevan:**\n\n"
-        "Topik ini berada di luar domain sistem chatbot kampus. Silakan tanyakan hal seputar penerimaan mahasiswa baru dan informasi akademik."
-    )
-}
+# Dimuat dari data/intent_responses.json agar terpisah dari kode UI dan mudah
+# disesuaikan untuk domain lain (domain-agnostic).
+DEFAULT_OOS_FALLBACK = (
+    "⚠️ **Pertanyaan di Luar Domain (Out-of-Scope):**\n\n"
+    "Maaf, pertanyaan Anda berada di luar cakupan pengetahuan sistem ini."
+)
+
+
+@st.cache_data
+def load_intent_responses() -> dict:
+    """Memuat pemetaan jawaban per kelas intent dari data/intent_responses.json."""
+    kb_path = os.path.join(ROOT_DIR, "data", "intent_responses.json")
+    if os.path.exists(kb_path):
+        try:
+            with open(kb_path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception as e:
+            st.error(f"Gagal memuat knowledge base ({kb_path}): {e}")
+    return {"OOS_REJECTED": DEFAULT_OOS_FALLBACK}
+
+
+INTENT_RESPONSES = load_intent_responses()
 
 
 # -----------------------------------------------------------------------------

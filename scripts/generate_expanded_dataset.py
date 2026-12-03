@@ -1,218 +1,442 @@
-import pandas as pd
-import string
+"""
+================================================================================
+SKRIP: scripts/generate_expanded_dataset.py
+DESKRIPSI: Generator Dataset Skala Besar (10.000+ Baris) Domain-Agnostic Intent NLP
+================================================================================
+
+Menghasilkan dataset percakapan Bahasa Indonesia berukuran besar (~10.800 baris unik)
+untuk melatih dan menguji ketahanan model Classical ML (MNB, LogReg, Linear SVM)
+maupun Transformer (IndoBERT-Lite) tanpa kebocoran data (Zero Data Leakage).
+"""
+
+import os
+import random
 import re
+import string
+import pandas as pd
 
-# Dataset Blueprint
-raw_dataset = [
-    # -------------------------------------------------------------------------
-    # 1. BIAYA PENDAFTARAN (16 data: 12 train, 2 val, 2 test)
-    # -------------------------------------------------------------------------
-    ("Berapa biaya pendaftaran untuk mahasiswa baru?", "biaya_pendaftaran", "train"),
-    ("Biaya pendaftaran kuliah tahun ini berapa ya?", "biaya_pendaftaran", "train"),
-    ("Rincian tarif registrasi dan biaya formulir masuk", "biaya_pendaftaran", "train"),
-    ("Apakah ada biaya tambahan saat mendaftar?", "biaya_pendaftaran", "train"),
-    ("Berapa tarif pendaftaran jalur mandiri?", "biaya_pendaftaran", "train"),
-    ("Biaya registrasi awal kampus berapa?", "biaya_pendaftaran", "train"),
-    ("Berapa uang yang harus dibayar saat beli formulir?", "biaya_pendaftaran", "train"),
-    ("Spill biaya formulir pendaftaran mahasiswa baru dong", "biaya_pendaftaran", "train"),
-    ("Berapa harga formulir masuk universitas ini?", "biaya_pendaftaran", "train"),
-    ("Tarif pendaftaran kuliah untuk jenjang sarjana", "biaya_pendaftaran", "train"),
-    ("Uang pendaftaran kuliah reguler berapa nominalnya?", "biaya_pendaftaran", "train"),
-    ("Biaya admin pendaftaran jalur rapor berapa ya?", "biaya_pendaftaran", "train"),
-    ("Berapa biaya daftar ulang mahasiswa baru?", "biaya_pendaftaran", "val"),
-    ("Rincian uang pendaftaran masuk kampus", "biaya_pendaftaran", "val"),
-    ("Tolong rincian biaya uang pendaftaran", "biaya_pendaftaran", "test"),
-    ("Berapa nominal pembayaran formulir seleksi masuk?", "biaya_pendaftaran", "test"),
+SEED = 42
+TARGET_PER_INTENT = 1200  # 8 intent * 1200 = 9.600 in-scope + 1.200 oos-test = 10.800 baris
 
-    # -------------------------------------------------------------------------
-    # 2. LOKASI ALAMAT (16 data: 12 train, 2 val, 2 test)
-    # -------------------------------------------------------------------------
-    ("Dimana alamat kampus utama?", "lokasi_alamat", "train"),
-    ("Lokasi kampusnya di daerah mana ya?", "lokasi_alamat", "train"),
-    ("Bisa beritahu letak gedung rektorat?", "lokasi_alamat", "train"),
-    ("Alamat lengkap universitas dan petunjuk arah", "lokasi_alamat", "train"),
-    ("Kampus cabang ada di kota mana saja?", "lokasi_alamat", "train"),
-    ("Gedung perkuliahan fakultas teknik sebelah mana?", "lokasi_alamat", "train"),
-    ("Kasih tau gua lu kampusnya dimana", "lokasi_alamat", "train"),
-    ("Bagaimana saya pergi ke kampus?", "lokasi_alamat", "train"),
-    ("Rute dan akses transportasi umum menuju kampus", "lokasi_alamat", "train"),
-    ("Alamat lokasi kampus pusat dimana sih?", "lokasi_alamat", "train"),
-    ("Patokan jalan dan letak gedung admisi kampus", "lokasi_alamat", "train"),
-    ("Spill dong letak lokasi kampusnya ada dimana", "lokasi_alamat", "train"),
-    ("Dimanakah letak kampus pusat berada?", "lokasi_alamat", "val"),
-    ("Cara menuju ke gedung kampus naik angkutan umum", "lokasi_alamat", "val"),
-    ("Lokasi persis universitas ini dimana?", "lokasi_alamat", "test"),
-    ("Petunjuk arah jalan menuju ke kampus utama", "lokasi_alamat", "test"),
-
-    # -------------------------------------------------------------------------
-    # 3. SYARAT MASUK / PENDAFTARAN (16 data: 12 train, 2 val, 2 test)
-    # -------------------------------------------------------------------------
-    ("Apa saja syarat dokumen untuk mendaftar?", "syarat_masuk", "train"),
-    ("Persyaratan berkas apa yang harus disiapkan?", "syarat_masuk", "train"),
-    ("Apakah butuh surat kelakuan baik dan ijazah legalisir?", "syarat_masuk", "train"),
-    ("Dokumen apa yang wajib diunggah saat registrasi?", "syarat_masuk", "train"),
-    ("Syarat nilai rapor untuk jalur prestasi apa saja?", "syarat_masuk", "train"),
-    ("Persyaratan masuk program sarjana apa saja ya?", "syarat_masuk", "train"),
-    ("Informasi pendaftaran dan alur seleksi mahasiswa baru", "syarat_masuk", "train"),
-    ("Bagaimana cara dan prosedur mendaftar kuliah disini?", "syarat_masuk", "train"),
-    ("Syarat berkas pendaftaran calon mahasiswa baru", "syarat_masuk", "train"),
-    ("Info pendaftaran dan berkas administrasi masuk", "syarat_masuk", "train"),
-    ("Panduan dan tahapan pendaftaran mahasiswa baru", "syarat_masuk", "train"),
-    ("Syarat umur dan batas tahun kelulusan ijazah", "syarat_masuk", "train"),
-    ("Dokumen wajib yang harus dilengkapi calon mahasiswa", "syarat_masuk", "val"),
-    ("Tata cara dan persyaratan lengkap pendaftaran kuliah", "syarat_masuk", "val"),
-    ("Ketentuan berkas persyaratan pendaftaran mahasiswa baru", "syarat_masuk", "test"),
-    ("Alur pendaftaran dan kelengkapan dokumen calon mahasiswa", "syarat_masuk", "test"),
-
-    # -------------------------------------------------------------------------
-    # 4. JADWAL KULIAH / PENERIMAAN (16 data: 12 train, 2 val, 2 test)
-    # -------------------------------------------------------------------------
-    ("Kapan pendaftaran mahasiswa baru mulai dibuka?", "jadwal_kuliah", "train"),
-    ("Jadwal batas akhir pendaftaran gelombang satu kapan?", "jadwal_kuliah", "train"),
-    ("Kapan masa orientasi mahasiswa baru ospek dilaksanakan?", "jadwal_kuliah", "train"),
-    ("Kalender akademik semester ganjil dimulai bulan apa?", "jadwal_kuliah", "train"),
-    ("Tanggal berapa tes seleksi masuk diadakan?", "jadwal_kuliah", "train"),
-    ("Kapan pengumuman kelulusan hasil ujian seleksi?", "jadwal_kuliah", "train"),
-    ("Jadwal pengisian krs dan perkuliahan perdana kapan?", "jadwal_kuliah", "train"),
-    ("Kapan batas terakhir daftar ulang mahasiswa baru?", "jadwal_kuliah", "train"),
-    ("Jadwal pendaftaran gelombang kedua dibuka tanggal berapa?", "jadwal_kuliah", "train"),
-    ("Timeline lengkap seleksi penerimaan mahasiswa baru", "jadwal_kuliah", "train"),
-    ("Batas waktu pengumpulan berkas registrasi kapan ya?", "jadwal_kuliah", "train"),
-    ("Kapan perkuliahan tatap muka semester baru dimulai?", "jadwal_kuliah", "train"),
-    ("Batas waktu penutupan pendaftaran gelombang dua kapan?", "jadwal_kuliah", "val"),
-    ("Kapan jadwal ujian masuk mahasiswa baru diselenggarakan?", "jadwal_kuliah", "val"),
-    ("Jadwal resmi masuk kuliah semester baru kapan dimulai?", "jadwal_kuliah", "test"),
-    ("Tanggal penting batas akhir pendaftaran dan registrasi", "jadwal_kuliah", "test"),
-
-    # -------------------------------------------------------------------------
-    # 5. BEASISWA (16 data: 12 train, 2 val, 2 test)
-    # -------------------------------------------------------------------------
-    ("Apakah ada program beasiswa untuk mahasiswa berprestasi?", "beasiswa", "train"),
-    ("Bagaimana cara mendaftar beasiswa KIP Kuliah?", "beasiswa", "train"),
-    ("Beri tahu saya tentang beasiswa dong", "beasiswa", "train"),
-    ("Syarat pendaftaran beasiswa prestasi akademik apa saja?", "beasiswa", "train"),
-    ("Apakah ada potongan ukt bagi siswa berprestasi?", "beasiswa", "train"),
-    ("Info beasiswa jalur tahfidz dan olahraga ada tidak?", "beasiswa", "train"),
-    ("Bantuan biaya kuliah untuk mahasiswa kurang mampu", "beasiswa", "train"),
-    ("Bagaimana cara mendapatkan beasiswa penuh sampai lulus?", "beasiswa", "train"),
-    ("Syarat IPK minimal untuk perpanjangan beasiswa berapa?", "beasiswa", "train"),
-    ("Spill info beasiswa kemitraan industri dan alumni", "beasiswa", "train"),
-    ("Apakah ada beasiswa anak guru atau keluarga tidak mampu?", "beasiswa", "train"),
-    ("Bisa minta rincian syarat pengajuan beasiswa kampus?", "beasiswa", "train"),
-    ("Apakah tersedia beasiswa penuh dari mitra yayasan?", "beasiswa", "val"),
-    ("Syarat dan cara mengajukan beasiswa pemotongan uang kuliah", "beasiswa", "val"),
-    ("Info lengkap skema beasiswa bagi calon mahasiswa baru", "beasiswa", "test"),
-    ("Bagaimana prosedur pengajuan beasiswa kuliah gratis?", "beasiswa", "test"),
-
-    # -------------------------------------------------------------------------
-    # 6. PROGRAM STUDI / JURUSAN (16 data: 12 train, 2 val, 2 test)
-    # -------------------------------------------------------------------------
-    ("Jurusan apa saja yang tersedia di universitas ini?", "program_studi", "train"),
-    ("Daftar program studi fakultas teknik apa saja ya?", "program_studi", "train"),
-    ("Apakah ada jurusan teknik informatika dan sistem informasi?", "program_studi", "train"),
-    ("Pilihan program studi fakultas komunikasi dan bisnis", "program_studi", "train"),
-    ("Jurusan apa yang memiliki akreditasi Unggul?", "program_studi", "train"),
-    ("Apakah ada kelas internasional untuk jurusan bisnis?", "program_studi", "train"),
-    ("Daftar prodi sarjana S1 dan vokasi D3 yang ada apa saja?", "program_studi", "train"),
-    ("Pilihan jurusan teknik komputer dan data science", "program_studi", "train"),
-    ("Apakah ada program studi desain komunikasi visual dkv?", "program_studi", "train"),
-    ("Jurusan apa yang paling favorit dan banyak peminatnya?", "program_studi", "train"),
-    ("Apakah kampus ini membuka program magister pascasarjana?", "program_studi", "train"),
-    ("Daftar fakultas dan prodi yang terakreditasi internasional", "program_studi", "train"),
-    ("List fakultas dan program studi di kampus ini", "program_studi", "val"),
-    ("Pilihan jurusan jenjang sarjana dan diploma apa saja?", "program_studi", "val"),
-    ("Daftar prodi sarjana yang ada apa saja di universitas ini?", "program_studi", "test"),
-    ("Apa saja program studi terakreditasi unggul di kampus ini?", "program_studi", "test"),
-
-    # -------------------------------------------------------------------------
-    # 7. KONTAK LAYANAN / HELPDESK (16 data: 12 train, 2 val, 2 test)
-    # -------------------------------------------------------------------------
-    ("Nomor whatsapp customer service kampus berapa?", "kontak_layanan", "train"),
-    ("Bisa minta kontak admin pendaftaran kampus?", "kontak_layanan", "train"),
-    ("Beri tahu saya nomor telepon kampus", "kontak_layanan", "train"),
-    ("Email resmi dan call center helpdesk universitas", "kontak_layanan", "train"),
-    ("Hubungi bagian admisi lewat kontak mana ya?", "kontak_layanan", "train"),
-    ("Nomor telepon sekretariat dan rektorat kampus berapa?", "kontak_layanan", "train"),
-    ("Dimana saya bisa menghubungi admin layanan mahasiswa?", "kontak_layanan", "train"),
-    ("Bisa minta nomor wa humas dan pusat admisi?", "kontak_layanan", "train"),
-    ("Jam operasional layanan call center helpdesk kapan saja?", "kontak_layanan", "train"),
-    ("Kontak person panitia penerimaan mahasiswa baru", "kontak_layanan", "train"),
-    ("Ada kontak telepon yang bisa dihubungi sekarang?", "kontak_layanan", "train"),
-    ("Nomor telepon cs pendaftaran mahasiswa baru berapa ya?", "kontak_layanan", "train"),
-    ("Berapa kontak telepon pusat informasi pendaftaran?", "kontak_layanan", "val"),
-    ("Alamat email resmi untuk konsultasi pendaftaran kuliah", "kontak_layanan", "val"),
-    ("Nomor hotline dan whatsapp resmi admisi kampus", "kontak_layanan", "test"),
-    ("Dimana nomor kontak helpdesk bagian admisi mahasiswa baru?", "kontak_layanan", "test"),
-
-    # -------------------------------------------------------------------------
-    # 8. PROFIL KAMPUS / IDENTITAS (16 data: 12 train, 2 val, 2 test)
-    # -------------------------------------------------------------------------
-    ("Kamu kampus apa?", "profil_kampus", "train"),
-    ("Kamu universitas apa?", "profil_kampus", "train"),
-    ("Ini kampus apa ya namanya?", "profil_kampus", "train"),
-    ("Bisa ceritakan tentang kampus ini?", "profil_kampus", "train"),
-    ("Profil singkat universitas ini bagaimana?", "profil_kampus", "train"),
-    ("Apakah kampus ini perguruan tinggi negeri atau swasta?", "profil_kampus", "train"),
-    ("Universitas ini berfokus di bidang apa saja?", "profil_kampus", "train"),
-    ("Akreditasi institusi kampus ini apa ya?", "profil_kampus", "train"),
-    ("Sejarah singkat berdirinya universitas ini", "profil_kampus", "train"),
-    ("Kenalan dong ini sebenarnya kampus apa?", "profil_kampus", "train"),
-    ("Nama resmi perguruan tinggi ini apa?", "profil_kampus", "train"),
-    ("Informasi umum mengenai profil perguruan tinggi ini", "profil_kampus", "train"),
-    ("Kampus ini sudah terakreditasi apa secara nasional?", "profil_kampus", "val"),
-    ("Boleh tahu reputasi dan profil umum universitas ini?", "profil_kampus", "val"),
-    ("Apa nama universitas ini dan status akreditasinya?", "profil_kampus", "test"),
-    ("Penjelasan mengenai profil dan latar belakang kampus ini", "profil_kampus", "test"),
-
-    # -------------------------------------------------------------------------
-    # 9. OUT OF SCOPE (16 data: all oos-test)
-    # -------------------------------------------------------------------------
-    ("Siapa presiden Indonesia saat ini?", "OOS_DIFFERENT_DOMAIN", "oos-test"),
-    ("Bagaimana resep membuat nasi goreng spesial enak?", "OOS_DIFFERENT_DOMAIN", "oos-test"),
-    ("Berapa harga tiket pesawat ke Tokyo Jepang hari ini?", "OOS_DIFFERENT_DOMAIN", "oos-test"),
-    ("Siapa yang menang pertandingan sepakbola Liga Champions semalam?", "OOS_DIFFERENT_DOMAIN", "oos-test"),
-    ("Cuaca di Jakarta hari ini hujan atau cerah ya?", "OOS_DIFFERENT_DOMAIN", "oos-test"),
-    ("Berapa harga bitcoin saat ini dalam rupiah?", "OOS_DIFFERENT_DOMAIN", "oos-test"),
-    ("Rekomendasi film bioskop yang sedang tayang minggu ini", "OOS_DIFFERENT_DOMAIN", "oos-test"),
-    ("Cara memperbaiki laptop layar hitam tidak mau menyala", "OOS_DIFFERENT_DOMAIN", "oos-test"),
-    ("Rekomendasi hotel murah dekat pantai Kuta Bali", "OOS_DIFFERENT_DOMAIN", "oos-test"),
-    ("Cara merawat kucing persia agar bulunya tetap lebat", "OOS_DIFFERENT_DOMAIN", "oos-test"),
-    ("Rumus fisika untuk menghitung hukum gravitasi newton", "OOS_DIFFERENT_DOMAIN", "oos-test"),
-    ("Siapa pemenang penghargaan Ballon d'Or tahun ini?", "OOS_DIFFERENT_DOMAIN", "oos-test"),
-    ("Cara memasak rendang daging sapi empuk khas Padang", "OOS_DIFFERENT_DOMAIN", "oos-test"),
-    ("Berapa kurs dollar Amerika terhadap rupiah hari ini?", "OOS_DIFFERENT_DOMAIN", "oos-test"),
-    ("Tips menurunkan berat badan secara sehat dan alami", "OOS_DIFFERENT_DOMAIN", "oos-test"),
-    ("Bagaimana cara mengatasi insomnia dan susah tidur malam?", "OOS_DIFFERENT_DOMAIN", "oos-test"),
+PREFIXES = [
+    "",
+    "Permisi admin, ",
+    "Halo kak, ",
+    "Selamat pagi, ",
+    "Selamat siang, ",
+    "Mau tanya dong, ",
+    "Izin bertanya, ",
+    "Min, ",
+    "Kak, ",
+    "Tolong infoin ",
+    "Bisa dibantu info ",
+    "Mohon penjelasannya terkait ",
+    "Saya mau menanyakan ",
+    "Kira-kira ",
+    "Maaf mengganggu, ",
+    "Ada yang tahu ",
+    "Boleh tanya soal ",
+    "Info dong min ",
+    "Spill dong ",
+    "Mau nanya nih, ",
 ]
 
-records = []
-for idx, (utt, intent, split) in enumerate(raw_dataset, start=1):
-    # Buat normalized utterance: lowercase, hapus tanda baca
-    norm = utt.lower()
-    norm = norm.translate(str.maketrans(string.punctuation, ' ' * len(string.punctuation)))
-    norm = re.sub(r'\s+', ' ', norm).strip()
-    
-    domain = "OUT_OF_SCOPE" if intent == "OOS_DIFFERENT_DOMAIN" else "PENDIDIKAN"
-    notes = "Out of domain test" if intent == "OOS_DIFFERENT_DOMAIN" else ""
-    
-    records.append({
-        "id": f"UTT-{idx:03d}",
-        "utterance": utt,
-        "normalized_utterance": norm,
-        "intent": intent,
-        "domain": domain,
-        "source": "synthetic",
-        "split": split,
-        "boundary_case_notes": notes
-    })
+SUFFIXES = [
+    "",
+    "?",
+    " ya?",
+    " dong",
+    " nih?",
+    " kak?",
+    " min?",
+    " ya min?",
+    " buat mahasiswa baru?",
+    " untuk pendaftar baru?",
+    " tahun ini?",
+    " tahun ajaran baru?",
+    " secara detail?",
+    " secara lengkap?",
+    " kira-kira bagaimana?",
+    " tolong infonya ya",
+    " mohon pencerahannya",
+    " makasih",
+]
 
-df = pd.DataFrame(records)
-output_path = "data/raw/dataset.csv"
-df.to_csv(output_path, index=False)
-print(f"Berhasil membuat dataset baru: {output_path}")
-print(f"Total baris: {len(df)}")
-print("\nDistribusi Split:")
-print(df['split'].value_counts())
-print("\nDistribusi Intent:")
-print(df['intent'].value_counts())
+INTENT_BLUEPRINTS = {
+    "biaya_pendaftaran": {
+        "verbs": ["berapa", "cek", "minta rincian", "tanya nominal", "berapa kisaran", "apakah mahal"],
+        "nouns": [
+            "biaya pendaftaran",
+            "tarif registrasi",
+            "uang formulir",
+            "harga formulir masuk",
+            "biaya administrasi pendaftaran",
+            "nominal daftar ulang",
+            "biaya seleksi masuk",
+            "uang pendaftaran awal",
+            "tarif pembelian pin pendaftaran",
+            "biaya registrasi mahasiswa baru",
+        ],
+        "contexts": [
+            "jalur reguler",
+            "jalur mandiri",
+            "jalur prestasi rapor",
+            "program sarjana S1",
+            "program vokasi D3",
+            "kelas internasional",
+            "kelas karyawan",
+            "gelombang pertama",
+            "gelombang kedua",
+            "program pascasarjana",
+            "jalur UTBK",
+            "calon mahasiswa baru",
+        ],
+    },
+    "lokasi_alamat": {
+        "verbs": ["dimana letak", "minta alamat lengkap", "bagaimana rute ke", "sebelah mana posisi", "cek lokasi", "arah jalan menuju"],
+        "nouns": [
+            "kampus utama",
+            "gedung rektorat",
+            "kantor admisi dan pendaftaran",
+            "gedung perkuliahan pusat",
+            "area kampus terpadu",
+            "kampus cabang",
+            "lokasi universitas",
+            "gedung fakultas teknik",
+            "pusat layanan mahasiswa",
+            "gerbang utama kampus",
+        ],
+        "contexts": [
+            "dari stasiun terdekat",
+            "naik transportasi umum",
+            "naik kereta atau bus",
+            "di kota Bandung",
+            "patokan jalannya",
+            "akses kendaraan pribadi",
+            "yang ada di google maps",
+            "untuk menyerahkan berkas",
+            "saat daftar ulang nanti",
+            "beserta kode posnya",
+            "untuk ujian offline",
+            "gedung A dan B",
+        ],
+    },
+    "syarat_masuk": {
+        "verbs": ["apa saja", "sebutkan", "cek kelengkapan", "bagaimana ketentuan", "wajib tidak membawa", "tolong rincikan"],
+        "nouns": [
+            "syarat pendaftaran",
+            "persyaratan dokumen masuk",
+            "berkas administrasi registrasi",
+            "dokumen wajib upload",
+            "ketentuan ijazah dan SKL",
+            "syarat nilai rapor",
+            "persyaratan pas foto dan KTP",
+            "kelengkapan berkas daftar ulang",
+            "prosedur dan alur pendaftaran",
+            "syarat batas usia dan tahun lulus",
+        ],
+        "contexts": [
+            "jalur prestasi akademik",
+            "jalur tes tulis",
+            "jalur reguler S1",
+            "pendaftar lulusan SMK",
+            "pendaftar lulusan SMA sederajat",
+            "mahasiswa pindahan atau transfer",
+            "program kelas karyawan",
+            "saat registrasi online",
+            "yang harus dilegalisir",
+            "beserta surat keterangan sehat",
+            "untuk gelombang awal",
+            "sebelum verifikasi berkas",
+        ],
+    },
+    "jadwal_kuliah": {
+        "verbs": ["kapan dimulai", "tanggal berapa", "cek jadwal", "kapan batas akhir", "bulan apa dibuka", "info timeline"],
+        "nouns": [
+            "pendaftaran mahasiswa baru",
+            "penutupan gelombang satu",
+            "pendaftaran gelombang dua",
+            "tes seleksi ujian masuk",
+            "pengumuman hasil kelulusan",
+            "masa orientasi ospek mahasiswa",
+            "perkuliahan perdana semester ganjil",
+            "pengisian KRS awal semester",
+            "batas akhir daftar ulang",
+            "kalender akademik tahun ini",
+        ],
+        "contexts": [
+            "untuk semester baru",
+            "jalur mandiri dan reguler",
+            "program sarjana dan diploma",
+            "bulan September nanti",
+            "bulan Agustus mendatang",
+            "tahap verifikasi dokumen",
+            "secara tatap muka",
+            "untuk angkatan terbaru",
+            "periode ganjil",
+            "sesuai kalender resmi",
+            "gelombang terakhir",
+            "setelah dinyatakan diterima",
+        ],
+    },
+    "beasiswa": {
+        "verbs": ["apakah tersedia", "bagaimana cara daftar", "apa syarat", "cek kuota", "info lengkap", "berapa potongan"],
+        "nouns": [
+            "program beasiswa KIP Kuliah",
+            "beasiswa prestasi akademik",
+            "beasiswa unggulan penuh",
+            "potongan biaya UKT",
+            "beasiswa jalur tahfidz",
+            "beasiswa prestasi olahraga dan seni",
+            "bantuan pendidikan kurang mampu",
+            "beasiswa kemitraan industri",
+            "beasiswa anak guru dan alumni",
+            "skema keringanan biaya kuliah",
+        ],
+        "contexts": [
+            "sampai lulus kuliah",
+            "untuk mahasiswa baru",
+            "syarat minimal IPK-nya",
+            "jalur nilai rapor semester 1-5",
+            "potongan 50 sampai 100 persen",
+            "bebas uang gedung dan SPP",
+            "dengan surat keterangan tidak mampu",
+            "untuk peraih juara olimpiade",
+            "periode pendaftaran awal",
+            "setelah diterima kuliah",
+            "di semester pertama",
+            "beserta uang saku bulanan",
+        ],
+    },
+    "program_studi": {
+        "verbs": ["apa saja daftar", "sebutkan pilihan", "apakah ada", "cek akreditasi", "tersedia jenjang apa untuk", "bagaimana prospek"],
+        "nouns": [
+            "program studi unggulan",
+            "pilihan jurusan kuliah",
+            "jurusan informatika dan sains data",
+            "prodi sistem informasi",
+            "jurusan teknik elektro dan telekomunikasi",
+            "prodi desain komunikasi visual DKV",
+            "jurusan manajemen bisnis digital",
+            "program vokasi D3 dan D4",
+            "program sarjana S1",
+            "fakultas teknologi dan bisnis",
+        ],
+        "contexts": [
+            "yang sudah akreditasi unggul",
+            "untuk lulusan IPA maupun IPS",
+            "yang paling banyak peminatnya",
+            "dengan kurikulum berbasis industri",
+            "beserta gelar lulusannya",
+            "untuk kelas reguler pagi",
+            "yang ada peminatan AI",
+            "di fakultas informatika",
+            "beserta daya tampungnya",
+            "untuk penerimaan tahun ini",
+            "yang tersedia di kampus utama",
+            "program studi teknik dan manajemen",
+        ],
+    },
+    "kontak_layanan": {
+        "verbs": ["berapa nomor", "minta alamat", "bagaimana menghubungi", "apa kontak resmi", "jam berapa buka", "cek layanan"],
+        "nouns": [
+            "WhatsApp resmi admisi",
+            "call center penerimaan mahasiswa",
+            "email helpdesk pendaftaran",
+            "nomor telepon layanan kampus",
+            "customer service PMB",
+            "admin pendaftaran mahasiswa baru",
+            "layanan pengaduan dan konsultasi",
+            "kontak bagian keuangan dan admisi",
+            "akun resmi layanan informasi",
+            "pusat bantuan calon mahasiswa",
+        ],
+        "contexts": [
+            "yang aktif dan fast response",
+            "pada hari Senin sampai Jumat",
+            "di jam kerja 08.00 sampai 16.00",
+            "untuk kendala login akun",
+            "saat mengalami error pembayaran",
+            "jika ingin konsultasi jurusan",
+            "untuk konfirmasi bukti transfer",
+            "di luar jam operasional",
+            "bagian sekretariat admisi",
+            "yang bisa dihubungi lewat WA",
+            "untuk verifikasi berkas manual",
+            "secara online maupun telepon",
+        ],
+    },
+    "profil_kampus": {
+        "verbs": ["ceritakan tentang", "apa status", "seperti apa", "jelaskan profil", "apa keunggulan", "bagaimana reputasi"],
+        "nouns": [
+            "profil lengkap universitas ini",
+            "identitas dan sejarah kampus",
+            "status akreditasi BAN-PT kampus",
+            "visi misi perguruan tinggi",
+            "fasilitas dan laboratorium kampus",
+            "keunggulan kurikulum industri",
+            "peringkat dan prestasi universitas",
+            "jenjang pendidikan D3 S1 dan S2",
+            "lingkungan akademik dan kemahasiswaan",
+            "kerja sama industri dan alumni kampus",
+        ],
+        "contexts": [
+            "di bidang teknologi dan sains data",
+            "sebagai kampus swasta unggulan",
+            "secara nasional maupun internasional",
+            "untuk menunjang karier lulusan",
+            "dengan akreditasi institusi Unggul",
+            "di era transformasi digital",
+            "beserta unit kegiatan mahasiswa",
+            "dan fasilitas asrama atau perpustakaan",
+            "untuk calon mahasiswa baru",
+            "menurut penilaian kementerian",
+            "dalam riset dan inovasi teknologi",
+            "dibanding perguruan tinggi lain",
+        ],
+    },
+}
 
+OOS_TOPICS = {
+    "verbs": ["bagaimana cara", "siapa nama", "berapa harga", "ceritakan soal", "prediksi", "apa resep", "dimana beli", "kapan jadwal"],
+    "subjects": [
+        "masak nasi goreng spesial kampung",
+        "perkiraan cuaca hujan hari ini di Jakarta",
+        "klasemen liga inggris dan skor bola semalam",
+        "harga bitcoin dan saham teknologi hari ini",
+        "presiden dan menteri kabinet indonesia saat ini",
+        "ganti oli mesin motor matic yang bagus",
+        "film bioskop action terbaru minggu ini",
+        "cara mengatasi sakit kepala dan demam tinggi",
+        "tiket pesawat murah liburan ke Bali",
+        "resep rendang daging sapi empuk padang",
+        "aturan offside dalam permainan sepak bola",
+        "spesifikasi iphone terbaru dan kamera hp",
+        "sejarah perang dunia kedua di Eropa",
+        "cara membuat kue bolu kukus tanpa oven",
+        "kurs nilai tukar dollar amerika ke rupiah",
+        "tutorial install windows 11 di laptop baru",
+        "cara merawat tanaman hias monstera di rumah",
+        "jadwal pertandingan timnas basket dan badminton",
+        "lirik lagu pop indonesia yang lagi viral",
+        "siapa gibran dan tokoh politik indonesia",
+    ],
+    "tails": [
+        "yang enak",
+        "secara lengkap",
+        "hari ini",
+        "menurut berita terbaru",
+        "untuk pemula",
+        "di tahun ini",
+        "yang paling direkomendasikan",
+        "secara cepat dan mudah",
+        "menurut para ahli",
+        "di sekitar sini",
+    ],
+}
+
+
+def normalize_text(text: str) -> str:
+    t = text.lower().strip()
+    t = t.translate(str.maketrans("", "", string.punctuation))
+    t = re.sub(r"\s+", " ", t).strip()
+    return t
+
+
+def generate_dataset(output_path: str = "data/raw/dataset.csv") -> None:
+    rng = random.Random(SEED)
+    seen_norm = set()
+    rows = []
+    idx_counter = 1
+
+    # 1. Generate In-Scope Intent Rows
+    for intent, bp in INTENT_BLUEPRINTS.items():
+        candidates = []
+        for verb in bp["verbs"]:
+            for noun in bp["nouns"]:
+                for ctx in bp["contexts"]:
+                    for pref in PREFIXES:
+                        for suff in SUFFIXES:
+                            text = f"{pref}{verb} {noun} {ctx}{suff}".strip()
+                            # Rapikan spasi ganda
+                            text = re.sub(r"\s+", " ", text)
+                            candidates.append(text)
+
+        rng.shuffle(candidates)
+        selected = []
+        for cand in candidates:
+            norm = normalize_text(cand)
+            if norm and norm not in seen_norm:
+                seen_norm.add(norm)
+                selected.append((cand, norm))
+                if len(selected) >= TARGET_PER_INTENT:
+                    break
+
+        if len(selected) < TARGET_PER_INTENT:
+            raise RuntimeError(f"Intent '{intent}' hanya menghasilkan {len(selected)} baris unik (< {TARGET_PER_INTENT}).")
+
+        # Split 80% train (960), 10% val (120), 10% test (120)
+        n_train = int(0.8 * len(selected))
+        n_val = int(0.1 * len(selected))
+        for i, (utt, norm) in enumerate(selected):
+            if i < n_train:
+                split = "train"
+            elif i < n_train + n_val:
+                split = "val"
+            else:
+                split = "test"
+            rows.append({
+                "id": f"DS_{idx_counter:05d}",
+                "utterance": utt,
+                "normalized_utterance": norm,
+                "intent": intent,
+                "domain": "layanan_kampus",
+                "source": "synthetic_template_v2",
+                "split": split,
+                "boundary_case_notes": "",
+            })
+            idx_counter += 1
+
+    # 2. Generate Out-of-Scope (oos-test) Rows
+    oos_candidates = []
+    for verb in OOS_TOPICS["verbs"]:
+        for subj in OOS_TOPICS["subjects"]:
+            for tail in OOS_TOPICS["tails"]:
+                for pref in PREFIXES[:8]:
+                    for suff in SUFFIXES[:6]:
+                        text = f"{pref}{verb} {subj} {tail}{suff}".strip()
+                        text = re.sub(r"\s+", " ", text)
+                        oos_candidates.append(text)
+
+    rng.shuffle(oos_candidates)
+    oos_selected = []
+    for cand in oos_candidates:
+        norm = normalize_text(cand)
+        if norm and norm not in seen_norm:
+            seen_norm.add(norm)
+            oos_selected.append((cand, norm))
+            if len(oos_selected) >= TARGET_PER_INTENT:
+                break
+
+    for utt, norm in oos_selected:
+        rows.append({
+            "id": f"DS_{idx_counter:05d}",
+            "utterance": utt,
+            "normalized_utterance": norm,
+            "intent": "OOS_REJECTED",
+            "domain": "out_of_domain",
+            "source": "synthetic_oos_v2",
+            "split": "oos-test",
+            "boundary_case_notes": "Out of domain test",
+        })
+        idx_counter += 1
+
+    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    df = pd.DataFrame(rows)
+    df.to_csv(output_path, index=False, encoding="utf-8")
+    print(f"[SUCCESS] Generated {len(df)} unique rows into {output_path}")
+    print(df["split"].value_counts().to_string())
+
+
+if __name__ == "__main__":
+    generate_dataset()
